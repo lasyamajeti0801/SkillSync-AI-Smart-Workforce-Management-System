@@ -1,5 +1,6 @@
 """Database models for persisted workforce demand forecasts and AI model versions."""
 
+from django.conf import settings
 from django.db import models
 
 from apps.core.models import UUIDTimeStampedModel
@@ -52,3 +53,32 @@ class AIModelVersion(UUIDTimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.model_name}@{self.version_tag}"
+
+
+class OrganizationPolicyDocument(TenantScopedModel):
+    """Organization policy or handbook snippet with optional role-level retrieval restriction."""
+
+    title = models.CharField(max_length=200)
+    category = models.CharField(max_length=80, default="Workforce Policy")
+    content = models.TextField()
+    allowed_roles = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["title"]
+
+    def __str__(self) -> str:
+        return self.title
+
+
+class AssistantMessage(TenantScopedModel):
+    """Conversation turn history for the permission-aware AI workforce assistant."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="assistant_messages"
+    )
+    query = models.TextField()
+    response = models.TextField()
+    sources = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]

@@ -1,7 +1,7 @@
 """API views for workforce intelligence, clustering, forecasting, and analytics."""
 
 from django.db.models import Count
-from rest_framework import status
+from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -14,10 +14,17 @@ from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
 from apps.certifications.models import VerificationStatus
 from apps.employees.models import Department, Employee, EmploymentStatus
+from apps.organizations.tenant import TenantScopedViewSetMixin
 from apps.projects.models import ProjectSkillRequirement
 from apps.training.models import EnrollmentStatus
 
-from .models import AIModelVersion, WorkforceForecast
+from .assistant import PermissionAwareWorkforceAssistant
+from .models import (
+    AIModelVersion,
+    AssistantMessage,
+    OrganizationPolicyDocument,
+    WorkforceForecast,
+)
 
 ANALYTICS_VIEWER_ROLES = (
     UserRole.SUPER_ADMIN,
@@ -254,3 +261,88 @@ class AIModelVersionView(APIView):
                 }
             )
         return Response({"versions": created}, status=status.HTTP_201_CREATED)
+
+
+class PolicyDocumentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OrganizationPolicyDocument
+        fields = ["id", "title", "category", "content", "allowed_roles", "created_at"]
+        read_only_fields = ["id", "created_at"]
+
+
+class OrganizationPolicyViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
+    """Manage tenant organization policies retrieved by the AI assistant."""
+
+    queryset = OrganizationPolicyDocument.objects.all()
+    serializer_class = PolicyDocumentSerializer
+    permission_classes = [
+        require_roles(
+            UserRole.SUPER_ADMIN,
+            UserRole.ORG_ADMIN,
+            UserRole.HR_MANAGER,
+            read_only_authenticated=True,
+        )
+    ]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        permitted_ids = [d.id for d in qs if not d.allowed_roles or user.role in d.allowed_roles]
+        return qs.filter(id__in=permitted_ids)
+
+
+class WorkforceAssistantView(APIView):
+    """Permission-aware AI workforce assistant with source citations and history."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        org = request.user.organization
+        if not org:
+            return Response({"history": []})
+        msgs = AssistantMessage.objects.filter(organization=org, user=request.user)[:20]
+        return Response(
+            {
+                "history": [
+                    {
+                        "id": str(m.id),
+                        "query": m.query,
+                        "response": m.response,
+                        "sources": m.sources,
+                        "created_at": m.created_at.isoformat(),
+                    }
+                    for m in msgs
+                ]
+            }
+        )
+
+    def post(self, request):
+        org = request.user.organization
+        if not org:
+            return Response(
+                {"detail": "Organization membership required."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        query = str(request.data.get("query", "")).strip()
+        if not query:
+            return Response(
+                {"detail": "query text is required."}, status=status.HTTP_400_BAD_REQUEST
+            )
+
+        result = PermissionAwareWorkforceAssistant().answer_query(request.user, query)
+        msg = AssistantMessage.objects.create(
+            organization=org,
+            user=request.user,
+            query=query,
+            response=result["answer"],
+            sources=result["sources"],
+        )
+        return Response(
+            {
+                "id": str(msg.id),
+                "query": msg.query,
+                "answer": msg.response,
+                "sources": msg.sources,
+                "restricted": result["restricted"],
+            },
+            status=status.HTTP_201_CREATED,
+        )
