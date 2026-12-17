@@ -1,5 +1,6 @@
 """API views for performance KPIs, goals, and self/manager assessment workflows."""
 
+from django.db.models import Avg, Count
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
@@ -11,16 +12,22 @@ from apps.employees.models import Employee
 from apps.organizations.tenant import TenantScopedViewSetMixin
 
 from .models import (
+    FeedbackEntry,
+    FeedbackSurvey,
     GoalStatus,
     PerformanceGoal,
     PerformanceIndicator,
     PerformanceReview,
     ReviewStatus,
+    SurveyResponse,
 )
 from .serializers import (
+    FeedbackEntrySerializer,
+    FeedbackSurveySerializer,
     PerformanceGoalSerializer,
     PerformanceIndicatorSerializer,
     PerformanceReviewSerializer,
+    SurveyResponseSerializer,
 )
 
 PERF_MANAGER_ROLES = (
@@ -148,3 +155,59 @@ class PerformanceReviewViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
             ]
         )
         return Response(PerformanceReviewSerializer(review).data)
+
+
+class FeedbackEntryViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
+    """Manage employee, manager, and peer feedback with summary analytics."""
+
+    queryset = FeedbackEntry.objects.select_related("sender", "recipient_employee")
+    serializer_class = FeedbackEntrySerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ["category", "recipient_employee"]
+
+    def perform_create(self, serializer):
+        org = self.get_tenant_organization()
+        recipient = serializer.validated_data.get("recipient_employee")
+        if recipient and recipient.organization_id != org.id:
+            raise serializers.ValidationError({"recipient_employee": "Employee not in organization."})
+        serializer.save(organization=org, sender=self.request.user)
+
+    @action(detail=False, methods=["get"])
+    def analytics(self, request):
+        """Return average rating and feedback breakdown by category."""
+        qs = self.get_queryset()
+        agg = qs.aggregate(avg_rating=Avg("rating"), total=Count("id"))
+        by_category = list(
+            qs.values("category").annotate(count=Count("id"), avg_rating=Avg("rating"))
+        )
+        return Response(
+            {
+                "total_entries": agg["total"] or 0,
+                "average_rating": round(float(agg["avg_rating"] or 0.0), 2),
+                "by_category": by_category,
+            }
+        )
+
+
+class FeedbackSurveyViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
+    """Configurable surveys with employee submission endpoint."""
+
+    queryset = FeedbackSurvey.objects.prefetch_related("responses")
+    serializer_class = FeedbackSurveySerializer
+    permission_classes = [require_roles(*PERF_MANAGER_ROLES, UserRole.TRAINING_COORDINATOR, read_only_authenticated=True)]
+
+    @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
+    def respond(self, request, pk=None):
+        """Record an employee survey response inside the active tenant."""
+        survey = self.get_object()
+        answers = request.data.get("answers") or {}
+        satisfaction = max(1, min(5, int(request.data.get("overall_satisfaction", 4))))
+        resp_obj = SurveyResponse.objects.create(
+            organization=survey.organization,
+            survey=survey,
+            respondent=request.user,
+            answers=answers,
+            overall_satisfaction=satisfaction,
+        )
+        return Response(SurveyResponseSerializer(resp_obj).data, status=status.HTTP_201_CREATED)
