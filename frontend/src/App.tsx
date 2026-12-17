@@ -18,6 +18,7 @@ import { TrainingPage } from '@/pages/TrainingPage'
 import { CertificationsPage } from '@/pages/CertificationsPage'
 import { PerformancePage } from '@/pages/PerformancePage'
 import { CareerRoadmapPage } from '@/pages/CareerRoadmapPage'
+import { InternalJobsPage } from '@/pages/InternalJobsPage'
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { RegisterOrgPage } from '@/pages/RegisterOrgPage'
@@ -195,6 +196,16 @@ export function App() {
             <ProtectedRoute>
               <AppShell>
                 <CareerRoadmapPage />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/jobs"
+          element={
+            <ProtectedRoute>
+              <AppShell>
+                <InternalJobsPage />
               </AppShell>
             </ProtectedRoute>
           }

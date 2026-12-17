@@ -16,8 +16,12 @@ from apps.accounts.permissions import require_roles
 from apps.employees.models import Employee
 from apps.organizations.tenant import TenantScopedViewSetMixin
 
-from .models import CareerPath, CareerRoadmap
-from .serializers import CareerPathSerializer, CareerRoadmapSerializer
+from .models import CareerPath, CareerRoadmap, InternalJobPosting
+from .serializers import (
+    CareerPathSerializer,
+    CareerRoadmapSerializer,
+    InternalJobPostingSerializer,
+)
 
 CAREER_ADMIN_ROLES = (
     UserRole.SUPER_ADMIN,
@@ -144,3 +148,22 @@ class CareerRoadmapViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+class InternalJobPostingViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
+    """CRUD and search for tenant-scoped internal mobility job openings."""
+
+    queryset = InternalJobPosting.objects.all()
+    serializer_class = InternalJobPostingSerializer
+    permission_classes = [
+        require_roles(
+            UserRole.SUPER_ADMIN,
+            UserRole.ORG_ADMIN,
+            UserRole.HR_MANAGER,
+            UserRole.PROJECT_MANAGER,
+            read_only_authenticated=True,
+        )
+    ]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
+    filterset_fields = ["department_name", "is_open"]
+    search_fields = ["title", "code", "description"]

@@ -44,3 +44,26 @@ class CareerRoadmap(TenantScopedModel):
 
     def __str__(self) -> str:
         return f"{self.employee.employee_code} -> {self.target_path.role_title}"
+
+
+class InternalJobPosting(TenantScopedModel):
+    """Internal mobility job opening published for existing organization employees."""
+
+    title = models.CharField(max_length=200)
+    code = models.CharField(max_length=40, db_index=True)
+    department_name = models.CharField(max_length=120, blank=True)
+    employment_type = models.CharField(max_length=40, default="Full-Time")
+    required_skills = models.JSONField(default=list, blank=True)
+    min_experience_years = models.DecimalField(max_digits=4, decimal_places=1, default=2.0)
+    description = models.TextField(blank=True)
+    closing_date = models.DateField(null=True, blank=True)
+    is_open = models.BooleanField(default=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "code"], name="uq_job_org_code")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.code}: {self.title}"
