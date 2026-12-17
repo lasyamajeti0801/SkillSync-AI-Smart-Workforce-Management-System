@@ -245,13 +245,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex">
+    <div className="min-h-screen bg-background text-foreground flex overflow-x-hidden">
+      {mobileOpen && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-30 bg-black/40 md:hidden"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
       <aside
         className={`${
-          mobileOpen ? 'fixed inset-y-0 left-0 z-40 block' : 'hidden'
-        } w-64 border-r bg-card md:block`}
+          mobileOpen ? 'fixed inset-y-0 left-0 z-40 flex flex-col' : 'hidden'
+        } w-64 shrink-0 border-r bg-card md:flex md:flex-col`}
       >
-        <div className="flex h-16 items-center justify-between border-b px-6">
+        <div className="flex h-16 shrink-0 items-center justify-between border-b px-6">
           <Link to="/dashboard" className="text-lg font-bold tracking-tight text-primary">
             SkillSync AI
           </Link>
@@ -264,7 +271,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <X className="h-5 w-5" />
           </button>
         </div>
-        <nav aria-label="Main navigation" className="space-y-1 p-4">
+        <nav aria-label="Main navigation" className="flex-1 overflow-y-auto space-y-1 p-4">
           {visibleNav.map((item) => {
             const Icon = item.icon
             const active = location.pathname === item.to
@@ -287,9 +294,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
       </aside>
 
-      <div className="flex flex-1 flex-col">
-        <header className="flex h-16 items-center justify-between border-b bg-card px-4 md:px-6">
-          <div className="flex items-center gap-3">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between border-b bg-card px-4 md:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               className="md:hidden"
@@ -298,12 +305,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="text-sm font-medium text-muted-foreground">
+            <span className="truncate text-sm font-medium text-muted-foreground">
               {user?.organization_name || 'Platform Governance'}
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <Badge variant="secondary">{user?.role.replace('_', ' ')}</Badge>
             <span className="hidden text-sm font-medium sm:inline">{user?.full_name}</span>
             <Link
