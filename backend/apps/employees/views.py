@@ -2,14 +2,17 @@
 
 from django.db.models import Avg, Count
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import extend_schema
 from rest_framework import filters, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
 from apps.organizations.tenant import TenantScopedViewSetMixin
 
+from .hierarchy import build_department_tree, build_reporting_tree
 from .models import Department, Employee, EmployeeProfile, EmploymentHistory, Team
 from .serializers import (
     DepartmentSerializer,
@@ -110,6 +113,25 @@ class TeamViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
             )
         team = self.get_object()
         return Response(TeamSerializer(team).data, status=status.HTTP_200_OK)
+
+
+class OrgChartView(APIView):
+    """Return nested department and manager reporting hierarchies for the active tenant."""
+
+    @extend_schema(tags=["Employees"], summary="Get Organizational Hierarchy Chart")
+    def get(self, request):
+        if not request.user.organization_id:
+            return Response(
+                {"detail": "No organization assigned."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        org_id = request.user.organization_id
+        return Response(
+            {
+                "department_tree": build_department_tree(org_id),
+                "reporting_tree": build_reporting_tree(org_id),
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class EmployeeViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):

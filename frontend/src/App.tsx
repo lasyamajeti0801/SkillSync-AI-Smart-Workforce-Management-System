@@ -8,6 +8,7 @@ import { DashboardRouterPage } from '@/pages/DashboardRouterPage'
 import { EmployeeDirectoryPage } from '@/pages/EmployeeDirectoryPage'
 import { DepartmentsPage } from '@/pages/DepartmentsPage'
 import { TeamsPage } from '@/pages/TeamsPage'
+import { OrgChartPage } from '@/pages/OrgChartPage'
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { RegisterOrgPage } from '@/pages/RegisterOrgPage'
@@ -77,6 +78,16 @@ export function App() {
             >
               <AppShell>
                 <TeamsPage />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/org-chart"
+          element={
+            <ProtectedRoute>
+              <AppShell>
+                <OrgChartPage />
               </AppShell>
             </ProtectedRoute>
           }
