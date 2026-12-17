@@ -1,37 +1,29 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-
-function WelcomeWorkspace() {
-  return (
-    <main className="min-h-screen bg-background p-8 text-foreground">
-      <div className="mx-auto max-w-4xl space-y-6">
-        <div className="flex items-center justify-between">
-          <h1 className="text-3xl font-bold tracking-tight">SkillSync AI</h1>
-          <Badge>Multi-Tenant SaaS</Badge>
-        </div>
-        <Card>
-          <CardHeader>
-            <CardTitle>Smart Workforce Management System</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm text-muted-foreground">
-              Enterprise platform for skill intelligence, AI resume parsing, semantic project
-              matching, constraint-based allocation, and workforce forecasting.
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-    </main>
-  )
-}
+import { AppShell } from '@/components/layout/AppShell'
+import { ProtectedRoute } from '@/components/layout/ProtectedRoute'
+import { DashboardRouterPage } from '@/pages/DashboardRouterPage'
+import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
+import { LoginPage } from '@/pages/LoginPage'
+import { RegisterOrgPage } from '@/pages/RegisterOrgPage'
 
 export function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<WelcomeWorkspace />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterOrgPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route
+          path="/dashboard"
+          element={
+            <ProtectedRoute>
+              <AppShell>
+                <DashboardRouterPage />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
     </BrowserRouter>
   )

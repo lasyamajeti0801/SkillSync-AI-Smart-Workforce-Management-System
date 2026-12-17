@@ -1,0 +1,32 @@
+import { useSelector } from 'react-redux'
+import type { RootState } from '@/store'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+
+export function DashboardRouterPage() {
+  const { user } = useSelector((state: RootState) => state.auth)
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Welcome, {user?.full_name}</h1>
+          <p className="text-sm text-muted-foreground">
+            Active workspace: {user?.organization_name || 'Platform Administration'}
+          </p>
+        </div>
+        <Badge>{user?.role.replace('_', ' ')}</Badge>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Role Workspace Ready</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            Your authenticated session is active with role-scoped navigation and tenant isolation.
+          </p>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

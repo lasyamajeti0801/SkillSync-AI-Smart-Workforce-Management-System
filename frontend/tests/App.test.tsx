@@ -4,14 +4,14 @@ import { Provider } from 'react-redux'
 import { store } from '@/store'
 import App from '@/App'
 
-describe('App bootstrap', () => {
-  it('renders SkillSync AI shell', () => {
+describe('App authentication routing', () => {
+  it('redirects unauthenticated users to login page', () => {
+    localStorage.clear()
     render(
       <Provider store={store}>
         <App />
       </Provider>,
     )
-    expect(screen.getByText('SkillSync AI')).toBeInTheDocument()
-    expect(screen.getByText('Smart Workforce Management System')).toBeInTheDocument()
+    expect(screen.getByText('Sign in to SkillSync AI')).toBeInTheDocument()
   })
 })
