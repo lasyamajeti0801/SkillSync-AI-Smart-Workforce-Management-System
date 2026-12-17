@@ -84,6 +84,19 @@ const NAV_ITEMS: NavItem[] = [
     icon: Building2,
   },
   {
+    label: 'Skill Library',
+    to: '/skills',
+    roles: [
+      'super_admin',
+      'org_admin',
+      'hr_manager',
+      'project_manager',
+      'employee',
+      'training_coordinator',
+    ],
+    icon: ShieldCheck,
+  },
+  {
     label: 'My Profile',
     to: '/profile',
     roles: ['employee'],
