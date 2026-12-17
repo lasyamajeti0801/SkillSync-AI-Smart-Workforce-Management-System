@@ -1,0 +1,12 @@
+"""App configuration for audit trail and security monitoring."""
+
+from django.apps import AppConfig
+
+
+class AuditConfig(AppConfig):
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "apps.audit"
+    verbose_name = "Audit & Security Logs"
+
+    def ready(self) -> None:
+        from . import signals  # noqa: F401
