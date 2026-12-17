@@ -22,14 +22,27 @@ interface PlatformOverview {
   organizations: PlatformOrgRow[]
 }
 
+interface SystemHealthData {
+  status: string
+  database: { connected: boolean; latency_ms: number; vendor: string }
+  runtime: { python: string; django: string }
+  security_events_24h: number
+  total_audit_logs: number
+}
+
 export function SuperAdminDashboard() {
   const [overview, setOverview] = useState<PlatformOverview | null>(null)
+  const [health, setHealth] = useState<SystemHealthData | null>(null)
   const [loading, setLoading] = useState(true)
 
   const load = async () => {
     try {
-      const resp = await apiClient.get<PlatformOverview>('/organizations/platform-overview/')
-      setOverview(resp.data)
+      const [ovResp, healthResp] = await Promise.all([
+        apiClient.get<PlatformOverview>('/organizations/platform-overview/'),
+        apiClient.get<SystemHealthData>('/organizations/system-health/'),
+      ])
+      setOverview(ovResp.data)
+      setHealth(healthResp.data)
     } finally {
       setLoading(false)
     }
@@ -37,10 +50,15 @@ export function SuperAdminDashboard() {
 
   useEffect(() => {
     let active = true
-    apiClient
-      .get<PlatformOverview>('/organizations/platform-overview/')
-      .then((resp) => {
-        if (active) setOverview(resp.data)
+    Promise.all([
+      apiClient.get<PlatformOverview>('/organizations/platform-overview/'),
+      apiClient.get<SystemHealthData>('/organizations/system-health/'),
+    ])
+      .then(([ovResp, healthResp]) => {
+        if (active) {
+          setOverview(ovResp.data)
+          setHealth(healthResp.data)
+        }
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -92,6 +110,35 @@ export function SuperAdminDashboard() {
           <CardContent className="text-2xl font-bold">{overview.active_users}</CardContent>
         </Card>
       </div>
+
+      {health && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm text-muted-foreground">System Health</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm">
+              <Badge>{health.status}</Badge> · DB {health.database.vendor} ({health.database.latency_ms}ms)
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm text-muted-foreground">Runtime Stack</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm font-medium">
+              Python {health.runtime.python} · Django {health.runtime.django}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm text-muted-foreground">Security Events (24h)</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm">
+              <span className="text-xl font-bold">{health.security_events_24h}</span> denied / flagged ({health.total_audit_logs} total logs)
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       <Card>
         <CardHeader>
