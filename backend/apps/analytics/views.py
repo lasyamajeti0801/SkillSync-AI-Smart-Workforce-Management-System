@@ -3,10 +3,14 @@
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ai_engine.recommendations.training_predictor import TrainingRequirementPredictor
 from ai_engine.skill_analysis.clustering import EmployeeSkillClusterer, EmployeeSkillVectorInput
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
+from apps.certifications.models import VerificationStatus
 from apps.employees.models import Employee, EmploymentStatus
+from apps.projects.models import ProjectSkillRequirement
+from apps.training.models import EnrollmentStatus
 
 ANALYTICS_VIEWER_ROLES = (
     UserRole.SUPER_ADMIN,
@@ -49,3 +53,73 @@ class SkillClustersView(APIView):
         ]
         result = EmployeeSkillClusterer().cluster(inputs, n_clusters=k)
         return Response(result.to_dict())
+
+
+def extract_employee_prediction_features(org) -> list[dict]:
+    """Assemble clean ML feature dictionaries for active employees inside one tenant."""
+    org_reqs = list(
+        ProjectSkillRequirement.objects.filter(organization=org).select_related("skill")
+    )
+    employees = (
+        Employee.objects.filter(organization=org, employment_status=EmploymentStatus.ACTIVE)
+        .prefetch_related("employee_skills__skill", "training_enrollments", "certifications")
+        .order_by("employee_code")
+    )
+    rows: list[dict] = []
+    for emp in employees:
+        emp_skills = list(emp.employee_skills.all())
+        skill_map = {es.skill_id: es.proficiency_level for es in emp_skills}
+        skill_count = len(emp_skills)
+        avg_prof = sum(es.proficiency_level for es in emp_skills) / skill_count if skill_count else 0.0
+        verified_cnt = sum(1 for es in emp_skills if es.verified_by_assessment)
+        verified_ratio = (verified_cnt / skill_count) if skill_count else 0.0
+
+        mand_gaps = 0
+        gap_severities: list[float] = []
+        for req in org_reqs:
+            cur = skill_map.get(req.skill_id, 0)
+            if cur < req.minimum_proficiency:
+                gap_severities.append(float(req.minimum_proficiency - cur))
+                if req.is_mandatory:
+                    mand_gaps += 1
+
+        completed_trainings = emp.training_enrollments.filter(
+            status=EnrollmentStatus.COMPLETED
+        ).count()
+        cert_count = emp.certifications.filter(
+            verification_status=VerificationStatus.VERIFIED
+        ).count()
+
+        rows.append(
+            {
+                "employee_id": str(emp.id),
+                "employee_code": emp.employee_code,
+                "employee_name": emp.full_name,
+                "years_of_experience": float(emp.years_of_experience or 0),
+                "availability_percentage": int(emp.availability_percentage),
+                "skill_count": skill_count,
+                "avg_proficiency": round(avg_prof, 2),
+                "verified_ratio": round(verified_ratio, 2),
+                "mandatory_gap_count": mand_gaps,
+                "avg_gap_severity": (
+                    round(sum(gap_severities) / len(gap_severities), 2) if gap_severities else 0.0
+                ),
+                "completed_trainings": completed_trainings,
+                "cert_count": cert_count,
+            }
+        )
+    return rows
+
+
+class TrainingPredictionsView(APIView):
+    """Predict training urgency using Random Forest with held-out calibration metrics."""
+
+    permission_classes = [require_roles(*ANALYTICS_VIEWER_ROLES)]
+
+    def get(self, request):
+        org = request.user.organization
+        if not org:
+            return Response({"predictions": []})
+        records = extract_employee_prediction_features(org)
+        predictor = TrainingRequirementPredictor()
+        return Response(predictor.predict_employees(records))
