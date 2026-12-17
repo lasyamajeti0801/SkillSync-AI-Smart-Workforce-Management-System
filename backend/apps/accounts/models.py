@@ -1,8 +1,13 @@
 """Custom User, Role, and Permission models for SkillSync AI."""
 
+import hashlib
+import secrets
+from datetime import timedelta
+
 from django.contrib.auth.base_user import BaseUserManager
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from django.db import models
+from django.utils import timezone
 
 from apps.core.models import UUIDTimeStampedModel
 
@@ -143,3 +148,32 @@ class UserSession(UUIDTimeStampedModel):
 
     def __str__(self) -> str:
         return f"Session<{self.user.email}:{self.jti[:8]}>"
+
+
+class PasswordResetToken(UUIDTimeStampedModel):
+    """Single-use SHA-256 hashed password reset token with expiration."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="password_reset_tokens")
+    token_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+
+    @classmethod
+    def hash_token(cls, raw_token: str) -> str:
+        return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+    @classmethod
+    def generate_for_user(
+        cls, user: User, ttl_minutes: int = 30
+    ) -> tuple["PasswordResetToken", str]:
+        raw_token = secrets.token_urlsafe(32)
+        obj = cls.objects.create(
+            user=user,
+            token_hash=cls.hash_token(raw_token),
+            expires_at=timezone.now() + timedelta(minutes=ttl_minutes),
+        )
+        return obj, raw_token
+
+    @property
+    def is_valid(self) -> bool:
+        return self.used_at is None and self.expires_at > timezone.now()

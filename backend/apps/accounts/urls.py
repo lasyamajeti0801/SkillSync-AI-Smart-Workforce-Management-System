@@ -6,6 +6,9 @@ from .views import (
     CurrentUserView,
     LoginView,
     LogoutView,
+    PasswordChangeView,
+    PasswordResetConfirmView,
+    PasswordResetRequestView,
     SessionListView,
     SessionRevokeView,
     SkillSyncTokenRefreshView,
@@ -18,4 +21,15 @@ urlpatterns = [
     path("me/", CurrentUserView.as_view(), name="auth-me"),
     path("sessions/", SessionListView.as_view(), name="auth-sessions"),
     path("sessions/<uuid:pk>/revoke/", SessionRevokeView.as_view(), name="auth-session-revoke"),
+    path(
+        "password-reset/request/",
+        PasswordResetRequestView.as_view(),
+        name="auth-password-reset-request",
+    ),
+    path(
+        "password-reset/confirm/",
+        PasswordResetConfirmView.as_view(),
+        name="auth-password-reset-confirm",
+    ),
+    path("password-change/", PasswordChangeView.as_view(), name="auth-password-change"),
 ]
