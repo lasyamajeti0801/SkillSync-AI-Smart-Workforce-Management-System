@@ -95,6 +95,13 @@ class User(AbstractBaseUser, PermissionsMixin, UUIDTimeStampedModel):
         default=UserRole.EMPLOYEE,
         db_index=True,
     )
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="users",
+    )
     is_active = models.BooleanField(default=True, db_index=True)
     is_staff = models.BooleanField(default=False)
     is_verified = models.BooleanField(default=False)
