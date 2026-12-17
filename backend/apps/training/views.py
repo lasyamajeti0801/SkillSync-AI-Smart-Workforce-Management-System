@@ -3,17 +3,18 @@
 from django.db.models import Avg
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import filters, permissions, viewsets
+from rest_framework import filters, permissions, serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
+from apps.employees.models import Employee
 from apps.organizations.tenant import TenantScopedViewSetMixin
 
 from .models import EnrollmentStatus, TrainingCourse, TrainingEnrollment, TrainingFeedback
-from .serializers import TrainingCourseSerializer
+from .serializers import TrainingCourseSerializer, TrainingEnrollmentSerializer
 
 TRAINING_MANAGER_ROLES = (
     UserRole.ORG_ADMIN,
@@ -123,3 +124,47 @@ class TrainingCalendarView(APIView):
             .prefetch_related("target_skills")
         )
         return Response({"sessions": TrainingCourseSerializer(qs, many=True).data})
+
+
+class TrainingEnrollmentViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
+    """Self-service and coordinator-managed course enrollments."""
+
+    queryset = TrainingEnrollment.objects.select_related("course", "employee")
+    serializer_class = TrainingEnrollmentSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ["course", "employee", "status"]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        if user.role in TRAINING_MANAGER_ROLES or user.role == UserRole.SUPER_ADMIN:
+            return qs
+        return qs.filter(employee__user=user)
+
+    def perform_create(self, serializer):
+        org = self.get_tenant_organization()
+        course = serializer.validated_data["course"]
+        if course.organization_id != org.id:
+            raise serializers.ValidationError({"course": "Course not found in organization."})
+
+        employee = serializer.validated_data.get("employee")
+        if employee is None:
+            employee = Employee.objects.filter(organization=org, user=self.request.user).first()
+        if employee is None or employee.organization_id != org.id:
+            raise serializers.ValidationError({"employee": "Valid employee profile required."})
+
+        if (
+            self.request.user.role not in TRAINING_MANAGER_ROLES
+            and self.request.user.role != UserRole.SUPER_ADMIN
+            and employee.user_id != self.request.user.id
+        ):
+            raise serializers.ValidationError({"employee": "Employees may only enroll themselves."})
+
+        if TrainingEnrollment.objects.filter(
+            organization=org, course=course, employee=employee
+        ).exists():
+            raise serializers.ValidationError(
+                {"detail": "Employee is already enrolled in this course."}
+            )
+        serializer.save(organization=org, employee=employee)
