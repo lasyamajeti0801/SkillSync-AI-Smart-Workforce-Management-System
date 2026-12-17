@@ -58,6 +58,12 @@ const NAV_ITEMS: NavItem[] = [
     roles: ['super_admin', 'org_admin', 'hr_manager', 'project_manager'],
     icon: Users,
   },
+  {
+    label: 'My Profile',
+    to: '/profile',
+    roles: ['employee'],
+    icon: Users,
+  },
 ]
 
 export function AppShell({ children }: { children: ReactNode }) {
