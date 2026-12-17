@@ -3,7 +3,7 @@
 from django.db.models import Avg
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import filters, permissions, serializers, viewsets
+from rest_framework import filters, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -19,8 +19,19 @@ from apps.employees.models import Employee
 from apps.organizations.tenant import TenantScopedViewSetMixin
 from apps.projects.models import ProjectSkillRequirement
 
-from .models import EnrollmentStatus, TrainingCourse, TrainingEnrollment, TrainingFeedback
-from .serializers import TrainingCourseSerializer, TrainingEnrollmentSerializer
+from .models import (
+    CourseLevel,
+    EnrollmentStatus,
+    LearningPath,
+    TrainingCourse,
+    TrainingEnrollment,
+    TrainingFeedback,
+)
+from .serializers import (
+    LearningPathSerializer,
+    TrainingCourseSerializer,
+    TrainingEnrollmentSerializer,
+)
 
 TRAINING_MANAGER_ROLES = (
     UserRole.ORG_ADMIN,
@@ -267,3 +278,110 @@ class TrainingRecommendationView(APIView):
                 "recommendations": [item.to_dict() for item in items],
             }
         )
+
+
+class LearningPathViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
+    """Manage and AI-generate sequenced personalized learning paths."""
+
+    queryset = LearningPath.objects.select_related("employee").prefetch_related("courses")
+    serializer_class = LearningPathSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ["employee", "is_active"]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        if user.role in (*TRAINING_MANAGER_ROLES, UserRole.SUPER_ADMIN):
+            return qs
+        return qs.filter(employee__user=user)
+
+    @action(detail=False, methods=["post"], url_path="generate")
+    def generate(self, request):
+        """Generate a progressive beginner->advanced learning path from employee skill gaps."""
+        org = self.get_tenant_organization()
+        employee_id = request.data.get("employee_id")
+        if employee_id and request.user.role in (*TRAINING_MANAGER_ROLES, UserRole.SUPER_ADMIN):
+            employee = Employee.objects.filter(id=employee_id, organization=org).first()
+        else:
+            employee = Employee.objects.filter(organization=org, user=request.user).first()
+
+        if not employee:
+            return Response(
+                {"detail": "Employee profile required to generate learning path."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        target_role = (request.data.get("target_role") or "Senior Specialist").strip()[:120]
+        title = (request.data.get("title") or f"{target_role} Upskilling Roadmap").strip()[:200]
+
+        current_levels = {
+            es.skill.normalized_name: (es.skill.name, es.proficiency_level)
+            for es in employee.employee_skills.select_related("skill").all()
+        }
+        gaps = [
+            GapPriorityItem(
+                skill_name=name,
+                current_proficiency=cur,
+                target_proficiency=4,
+                demand_weight=1.2,
+            )
+            for name, cur in ((v[0], v[1]) for v in current_levels.values())
+            if cur < 4
+        ]
+        for req in ProjectSkillRequirement.objects.filter(organization=org).select_related("skill"):
+            cur = current_levels.get(req.skill.normalized_name, (req.skill.name, 0))[1]
+            if req.minimum_proficiency > cur:
+                gaps.append(
+                    GapPriorityItem(
+                        skill_name=req.skill.name,
+                        current_proficiency=cur,
+                        target_proficiency=req.minimum_proficiency,
+                        demand_weight=1.5 if req.is_mandatory else 1.0,
+                    )
+                )
+
+        courses_qs = list(
+            TrainingCourse.objects.filter(organization=org, is_active=True).prefetch_related(
+                "target_skills"
+            )
+        )
+        profiles = [
+            CourseProfile(
+                course_id=str(c.id),
+                code=c.code,
+                title=c.title,
+                description=c.description,
+                category=c.category,
+                level=c.level,
+                duration_hours=float(c.duration_hours),
+                target_skills=[s.name for s in c.target_skills.all()],
+                target_proficiency=c.target_proficiency,
+            )
+            for c in courses_qs
+        ]
+        recs = ContentBasedCourseRecommender().recommend(gaps=gaps, courses=profiles, limit=6)
+
+        level_order = {
+            CourseLevel.BEGINNER: 0,
+            CourseLevel.INTERMEDIATE: 1,
+            CourseLevel.ADVANCED: 2,
+        }
+        recs.sort(key=lambda r: (level_order.get(r.level, 1), -r.relevance_score))
+        ordered_ids = [r.course_id for r in recs]
+        avg_priority = round(sum(r.relevance_score for r in recs) / len(recs), 2) if recs else 0.0
+
+        path = LearningPath.objects.create(
+            organization=org,
+            employee=employee,
+            title=title,
+            target_role=target_role,
+            description=(
+                f"Sequenced {len(recs)}-course roadmap aligned to target role '{target_role}'."
+            ),
+            ordered_course_ids=ordered_ids,
+            priority_score=avg_priority,
+        )
+        selected_courses = [c for c in courses_qs if str(c.id) in set(ordered_ids)]
+        path.courses.set(selected_courses)
+        return Response(LearningPathSerializer(path).data, status=status.HTTP_201_CREATED)
