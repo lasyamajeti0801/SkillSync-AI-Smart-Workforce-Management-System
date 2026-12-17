@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     # SkillSync AI apps
     "apps.core",
     "apps.accounts",
+    "apps.organizations",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
