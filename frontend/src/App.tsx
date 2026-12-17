@@ -3,6 +3,7 @@ import { AppShell } from '@/components/layout/AppShell'
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute'
 import { OrgAdminDashboard } from '@/dashboards/OrgAdminDashboard'
 import { SuperAdminDashboard } from '@/dashboards/SuperAdminDashboard'
+import { EmployeeDashboard } from '@/dashboards/EmployeeDashboard'
 import { DashboardRouterPage } from '@/pages/DashboardRouterPage'
 import { EmployeeDirectoryPage } from '@/pages/EmployeeDirectoryPage'
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
@@ -52,6 +53,16 @@ export function App() {
             <ProtectedRoute allowedRoles={['super_admin', 'org_admin', 'hr_manager', 'project_manager']}>
               <AppShell>
                 <EmployeeDirectoryPage />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/profile"
+          element={
+            <ProtectedRoute>
+              <AppShell>
+                <EmployeeDashboard />
               </AppShell>
             </ProtectedRoute>
           }
