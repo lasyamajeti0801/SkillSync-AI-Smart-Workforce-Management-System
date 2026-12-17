@@ -191,3 +191,53 @@ class ProficiencyRubricView(APIView):
     @extend_schema(tags=["Skills"], summary="Get Proficiency Level Rubric")
     def get(self, request):
         return Response({"levels": PROFICIENCY_RUBRIC}, status=status.HTTP_200_OK)
+
+
+class SkillMatrixView(APIView):
+    """Return employee x skill proficiency matrix for heatmap visualization."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(tags=["Skills"], summary="Get Interactive Skill Matrix")
+    def get(self, request):
+        if not request.user.organization_id:
+            return Response(
+                {"detail": "No organization assigned."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        org_id = request.user.organization_id
+        dept_id = request.query_params.get("department")
+
+        skills = list(
+            Skill.objects.filter(organization_id=org_id, is_active=True).order_by("name")[:25]
+        )
+        emp_qs = (
+            Employee.objects.filter(organization_id=org_id)
+            .select_related("department")
+            .prefetch_related("employee_skills")
+            .order_by("last_name", "first_name")
+        )
+        if dept_id:
+            emp_qs = emp_qs.filter(department_id=dept_id)
+
+        rows = []
+        for emp in emp_qs:
+            levels = {str(es.skill_id): es.proficiency_level for es in emp.employee_skills.all()}
+            rows.append(
+                {
+                    "employee_id": str(emp.id),
+                    "employee_code": emp.employee_code,
+                    "employee_name": emp.full_name,
+                    "department_name": emp.department.name if emp.department else None,
+                    "levels": levels,
+                }
+            )
+
+        return Response(
+            {
+                "skills": [
+                    {"id": str(s.id), "name": s.name, "skill_type": s.skill_type} for s in skills
+                ],
+                "rows": rows,
+            },
+            status=status.HTTP_200_OK,
+        )
