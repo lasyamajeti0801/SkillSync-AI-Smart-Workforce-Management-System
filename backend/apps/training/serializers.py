@@ -4,7 +4,13 @@ from rest_framework import serializers
 
 from apps.skills.models import Skill
 
-from .models import EnrollmentStatus, LearningPath, TrainingCourse, TrainingEnrollment
+from .models import (
+    EnrollmentStatus,
+    LearningPath,
+    TrainingCourse,
+    TrainingEnrollment,
+    TrainingFeedback,
+)
 
 
 class TrainingCourseSerializer(serializers.ModelSerializer):
@@ -111,4 +117,11 @@ class LearningPathSerializer(serializers.ModelSerializer):
                     }
                 )
         return ordered
+
+
+class TrainingFeedbackSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TrainingFeedback
+        fields = ["id", "enrollment", "rating", "effectiveness_score", "comments", "created_at"]
+        read_only_fields = ["id", "enrollment", "created_at"]
 
