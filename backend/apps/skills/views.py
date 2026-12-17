@@ -1,10 +1,12 @@
 """API views for centralized skill library and category taxonomy."""
 
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import filters, status, viewsets
+from drf_spectacular.utils import extend_schema
+from rest_framework import filters, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
@@ -12,6 +14,7 @@ from apps.employees.models import Employee
 from apps.organizations.tenant import TenantScopedViewSetMixin
 
 from .models import EmployeeSkill, Skill, SkillCategory, SkillType
+from .proficiency import PROFICIENCY_RUBRIC
 from .serializers import EmployeeSkillSerializer, SkillCategorySerializer, SkillSerializer
 
 DEFAULT_TAXONOMY = [
@@ -178,3 +181,13 @@ class EmployeeSkillViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
             saved.append(obj)
 
         return Response(EmployeeSkillSerializer(saved, many=True).data, status=status.HTTP_200_OK)
+
+
+class ProficiencyRubricView(APIView):
+    """Return standardized 5-level proficiency rubric definitions."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(tags=["Skills"], summary="Get Proficiency Level Rubric")
+    def get(self, request):
+        return Response({"levels": PROFICIENCY_RUBRIC}, status=status.HTTP_200_OK)

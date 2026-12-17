@@ -9,6 +9,7 @@ import { EmployeeDirectoryPage } from '@/pages/EmployeeDirectoryPage'
 import { DepartmentsPage } from '@/pages/DepartmentsPage'
 import { TeamsPage } from '@/pages/TeamsPage'
 import { OrgChartPage } from '@/pages/OrgChartPage'
+import { SkillLibraryPage } from '@/pages/SkillLibraryPage'
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { RegisterOrgPage } from '@/pages/RegisterOrgPage'
@@ -88,6 +89,16 @@ export function App() {
             <ProtectedRoute>
               <AppShell>
                 <OrgChartPage />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/skills"
+          element={
+            <ProtectedRoute>
+              <AppShell>
+                <SkillLibraryPage />
               </AppShell>
             </ProtectedRoute>
           }
