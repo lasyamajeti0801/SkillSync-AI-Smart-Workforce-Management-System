@@ -125,3 +125,21 @@ class User(AbstractBaseUser, PermissionsMixin, UUIDTimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.email} ({self.role})"
+
+
+class UserSession(UUIDTimeStampedModel):
+    """Tracks issued JWT refresh sessions for auditability and revocation."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="sessions")
+    jti = models.CharField(max_length=255, unique=True, db_index=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=512, blank=True)
+    is_revoked = models.BooleanField(default=False, db_index=True)
+    expires_at = models.DateTimeField()
+    last_seen_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"Session<{self.user.email}:{self.jti[:8]}>"
