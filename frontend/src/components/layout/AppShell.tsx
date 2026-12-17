@@ -153,6 +153,19 @@ const NAV_ITEMS: NavItem[] = [
     icon: LayoutDashboard,
   },
   {
+    label: 'Career Paths',
+    to: '/careers',
+    roles: [
+      'super_admin',
+      'org_admin',
+      'hr_manager',
+      'project_manager',
+      'employee',
+      'training_coordinator',
+    ],
+    icon: Users,
+  },
+  {
     label: 'Assessments',
     to: '/assessments',
     roles: [
