@@ -1,5 +1,6 @@
 """API views for employee management, self-profile, and employment history."""
 
+from django.db.models import Avg, Count
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, permissions, status, viewsets
 from rest_framework.decorators import action
@@ -9,12 +10,51 @@ from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
 from apps.organizations.tenant import TenantScopedViewSetMixin
 
-from .models import Employee, EmployeeProfile, EmploymentHistory
+from .models import Department, Employee, EmployeeProfile, EmploymentHistory
 from .serializers import (
+    DepartmentSerializer,
     EmployeeProfileSerializer,
     EmployeeSerializer,
     EmploymentHistorySerializer,
 )
+
+
+class DepartmentViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
+    """CRUD, manager assignment, and analytics for organization departments."""
+
+    queryset = Department.objects.select_related("manager", "parent")
+    serializer_class = DepartmentSerializer
+    permission_classes = [
+        require_roles(UserRole.ORG_ADMIN, UserRole.HR_MANAGER, read_only_authenticated=True)
+    ]
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ["name", "code"]
+
+    @action(detail=False, methods=["get"])
+    def analytics(self, request):
+        """Aggregate headcount, average experience, and average availability per department."""
+        qs = (
+            self.get_queryset()
+            .annotate(
+                headcount=Count("employees"),
+                avg_experience=Avg("employees__years_of_experience"),
+                avg_availability=Avg("employees__availability_percentage"),
+            )
+            .order_by("-headcount", "name")
+        )
+        data = [
+            {
+                "id": str(d.id),
+                "name": d.name,
+                "code": d.code,
+                "manager_name": d.manager.full_name if d.manager else None,
+                "headcount": d.headcount,
+                "avg_experience": round(float(d.avg_experience or 0), 2),
+                "avg_availability": round(float(d.avg_availability or 0), 1),
+            }
+            for d in qs
+        ]
+        return Response({"departments": data})
 
 
 class EmployeeViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):

@@ -1,5 +1,5 @@
 import { apiClient } from '@/services/api'
-import type { EmployeePayload, EmployeeRecord } from '@/types/employee'
+import type { DepartmentRecord, EmployeePayload, EmployeeRecord } from '@/types/employee'
 
 export interface PaginatedResponse<T> {
   count: number
@@ -32,5 +32,27 @@ export const employeeService = {
   async updateMe(payload: Record<string, unknown>) {
     const resp = await apiClient.patch<EmployeeRecord>('/employees/me/', payload)
     return resp.data
+  },
+  async listDepartments() {
+    const resp = await apiClient.get<PaginatedResponse<DepartmentRecord>>('/employees/departments/')
+    return resp.data
+  },
+  async createDepartment(payload: { name: string; code: string; description?: string; manager?: string | null }) {
+    const resp = await apiClient.post<DepartmentRecord>('/employees/departments/', payload)
+    return resp.data
+  },
+  async getDepartmentAnalytics() {
+    const resp = await apiClient.get<{
+      departments: Array<{
+        id: string
+        name: string
+        code: string
+        manager_name: string | null
+        headcount: number
+        avg_experience: number
+        avg_availability: number
+      }>
+    }>('/employees/departments/analytics/')
+    return resp.data.departments
   },
 }

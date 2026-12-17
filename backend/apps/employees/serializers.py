@@ -3,7 +3,29 @@
 from django.db import transaction
 from rest_framework import serializers
 
-from .models import Employee, EmployeeProfile, EmploymentHistory
+from .models import Department, Employee, EmployeeProfile, EmploymentHistory
+
+
+class DepartmentSerializer(serializers.ModelSerializer):
+    manager_name = serializers.CharField(source="manager.full_name", read_only=True, default=None)
+    parent_name = serializers.CharField(source="parent.name", read_only=True, default=None)
+    employee_count = serializers.IntegerField(source="employees.count", read_only=True)
+
+    class Meta:
+        model = Department
+        fields = [
+            "id",
+            "name",
+            "code",
+            "description",
+            "parent",
+            "parent_name",
+            "manager",
+            "manager_name",
+            "employee_count",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
 
 
 class EmployeeProfileSerializer(serializers.ModelSerializer):
