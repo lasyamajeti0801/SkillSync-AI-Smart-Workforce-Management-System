@@ -178,6 +178,19 @@ const NAV_ITEMS: NavItem[] = [
     icon: Building2,
   },
   {
+    label: 'AI Assistant',
+    to: '/assistant',
+    roles: [
+      'super_admin',
+      'org_admin',
+      'hr_manager',
+      'project_manager',
+      'employee',
+      'training_coordinator',
+    ],
+    icon: ShieldCheck,
+  },
+  {
     label: 'Assessments',
     to: '/assessments',
     roles: [

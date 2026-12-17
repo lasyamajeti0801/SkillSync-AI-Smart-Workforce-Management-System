@@ -1,14 +1,20 @@
 """URL routing for workforce analytics endpoints."""
 
-from django.urls import path
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
 
 from .views import (
     AIModelVersionView,
     ModelExplainabilityView,
+    OrganizationPolicyViewSet,
     SkillClustersView,
     TrainingPredictionsView,
+    WorkforceAssistantView,
     WorkforceForecastView,
 )
+
+router = DefaultRouter()
+router.register("policies", OrganizationPolicyViewSet, basename="organization-policy")
 
 urlpatterns = [
     path("skill-clusters/", SkillClustersView.as_view(), name="analytics-skill-clusters"),
@@ -20,4 +26,6 @@ urlpatterns = [
     path("forecasts/", WorkforceForecastView.as_view(), name="analytics-forecasts"),
     path("explainability/", ModelExplainabilityView.as_view(), name="analytics-explainability"),
     path("model-versions/", AIModelVersionView.as_view(), name="analytics-model-versions"),
+    path("assistant/", WorkforceAssistantView.as_view(), name="analytics-assistant"),
+    path("", include(router.urls)),
 ]
