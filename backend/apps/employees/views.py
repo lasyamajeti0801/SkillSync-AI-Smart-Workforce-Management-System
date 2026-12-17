@@ -1,18 +1,25 @@
 """API views for employee management, self-profile, and employment history."""
 
 from django.db.models import Avg, Count
+from django.http import HttpResponse
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
 from rest_framework import filters, permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import UserRole
-from apps.accounts.permissions import require_roles
+from apps.accounts.permissions import IsHRManager, require_roles
 from apps.organizations.tenant import TenantScopedViewSetMixin
 
 from .hierarchy import build_department_tree, build_reporting_tree
+from .importer import (
+    generate_employee_template_xlsx,
+    import_employees_for_org,
+    parse_tabular_employees,
+)
 from .models import Department, Employee, EmployeeProfile, EmploymentHistory, Team
 from .serializers import (
     DepartmentSerializer,
@@ -132,6 +139,53 @@ class OrgChartView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class EmployeeImportTemplateView(APIView):
+    """Download an Excel (.xlsx) template for bulk employee imports."""
+
+    permission_classes = [IsHRManager]
+
+    @extend_schema(tags=["Employees"], summary="Download Employee Import Template (.xlsx)")
+    def get(self, request):
+        content = generate_employee_template_xlsx()
+        response = HttpResponse(
+            content,
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = 'attachment; filename="employees_import_template.xlsx"'
+        return response
+
+
+class EmployeeImportView(APIView):
+    """Bulk import employee records from CSV or Excel (.xlsx) files."""
+
+    permission_classes = [IsHRManager]
+    parser_classes = [MultiPartParser]
+
+    @extend_schema(tags=["Employees"], summary="Bulk Import Employees (CSV/XLSX)")
+    def post(self, request):
+        if not request.user.organization_id:
+            return Response(
+                {"detail": "No organization assigned."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        upload = request.FILES.get("file")
+        if not upload:
+            return Response(
+                {"detail": "Upload a CSV or XLSX file under 'file'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if upload.size > 5 * 1024 * 1024:
+            return Response(
+                {"detail": "File size exceeds 5 MB limit."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        try:
+            parsed = parse_tabular_employees(upload.name, upload.read())
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        summary = import_employees_for_org(request.user.organization, parsed)
+        return Response(summary, status=status.HTTP_200_OK)
 
 
 class EmployeeViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):

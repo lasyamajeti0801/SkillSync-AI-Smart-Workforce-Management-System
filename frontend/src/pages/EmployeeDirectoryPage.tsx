@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
 import { useSelector } from 'react-redux'
-import { Plus, Search } from 'lucide-react'
+import { Plus, Search, Upload } from 'lucide-react'
 import type { RootState } from '@/store'
 import { employeeService } from '@/services/employeeService'
 import type { EmployeeRecord } from '@/types/employee'
@@ -25,6 +25,21 @@ export function EmployeeDirectoryPage() {
   const [showModal, setShowModal] = useState(false)
   const [editingEmployee, setEditingEmployee] = useState<EmployeeRecord | null>(null)
   const [reloadTick, setReloadTick] = useState(0)
+  const [importSummary, setImportSummary] = useState<string | null>(null)
+
+  const handleBulkUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    try {
+      const res = await employeeService.importEmployees(file)
+      setImportSummary(
+        `Imported ${res.created_count} employee(s), skipped ${res.skipped_count} row(s).`,
+      )
+      setReloadTick((t) => t + 1)
+    } catch {
+      setError('Bulk import failed. Verify .csv or .xlsx format.')
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -68,12 +83,26 @@ export function EmployeeDirectoryPage() {
           </p>
         </div>
         {canEdit && (
-          <Button onClick={openCreateModal}>
-            <Plus className="mr-1.5 h-4 w-4" />
-            Add Employee
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center rounded-md border border-input bg-background px-3 py-2 text-sm font-medium hover:bg-accent">
+              <Upload className="mr-1.5 h-4 w-4" />
+              Import CSV/Excel
+              <input
+                type="file"
+                accept=".csv,.xlsx"
+                className="hidden"
+                onChange={handleBulkUpload}
+              />
+            </label>
+            <Button onClick={openCreateModal}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              Add Employee
+            </Button>
+          </div>
         )}
       </div>
+
+      {importSummary && <div className="rounded-md bg-secondary p-3 text-sm">{importSummary}</div>}
 
       <Card>
         <CardHeader>

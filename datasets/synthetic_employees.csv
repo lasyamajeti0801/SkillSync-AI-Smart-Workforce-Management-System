@@ -1,0 +1,6 @@
+first_name,last_name,email,job_title,department_code,employment_status,years_of_experience,availability_percentage
+Aarav,Mehta,aarav.mehta@synthetic.skillsync.test,Senior ML Engineer,AIE,active,6.5,85
+Maya,Fernandez,maya.fernandez@synthetic.skillsync.test,Frontend Lead,ENG,active,7.0,90
+Liam,OConnor,liam.oconnor@synthetic.skillsync.test,Data Engineer,DATA,active,4.0,100
+Sofia,Chen,sofia.chen@synthetic.skillsync.test,Cloud Architect,OPS,active,8.5,70
+Ethan,Brooks,ethan.brooks@synthetic.skillsync.test,Product Designer,DES,probation,2.0,100
