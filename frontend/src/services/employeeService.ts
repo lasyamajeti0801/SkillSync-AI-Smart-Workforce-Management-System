@@ -90,4 +90,16 @@ export const employeeService = {
     }>('/employees/org-chart/')
     return resp.data
   },
+  async importEmployees(file: File) {
+    const formData = new FormData()
+    formData.append('file', file)
+    const resp = await apiClient.post<{
+      created_count: number
+      skipped_count: number
+      errors: Array<{ row: number; email: string; error: string }>
+    }>('/employees/import/', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    return resp.data
+  },
 }
