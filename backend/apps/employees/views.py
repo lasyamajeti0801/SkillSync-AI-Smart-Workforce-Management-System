@@ -1,0 +1,98 @@
+"""API views for employee management, self-profile, and employment history."""
+
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import filters, permissions, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from apps.accounts.models import UserRole
+from apps.accounts.permissions import require_roles
+from apps.organizations.tenant import TenantScopedViewSetMixin
+
+from .models import Employee, EmployeeProfile, EmploymentHistory
+from .serializers import (
+    EmployeeProfileSerializer,
+    EmployeeSerializer,
+    EmploymentHistorySerializer,
+)
+
+
+class EmployeeViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
+    """Tenant-isolated CRUD, search, filtering, and profile endpoints for employees."""
+
+    queryset = Employee.objects.select_related(
+        "department", "team", "branch", "manager", "profile"
+    ).prefetch_related("employment_history")
+    serializer_class = EmployeeSerializer
+    permission_classes = [
+        require_roles(UserRole.ORG_ADMIN, UserRole.HR_MANAGER, read_only_authenticated=True)
+    ]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ["department", "team", "branch", "employment_status"]
+    search_fields = ["first_name", "last_name", "email", "employee_code", "job_title"]
+    ordering_fields = ["last_name", "years_of_experience", "availability_percentage", "created_at"]
+
+    @action(
+        detail=False, methods=["get", "patch"], permission_classes=[permissions.IsAuthenticated]
+    )
+    def me(self, request):
+        """Get or update the authenticated employee's own record & profile."""
+        org = self.get_tenant_organization()
+        employee = Employee.objects.filter(organization=org, user=request.user).first()
+        if not employee:
+            employee = Employee.objects.filter(organization=org, email=request.user.email).first()
+        if not employee:
+            return Response(
+                {"detail": "No employee record is linked to your account."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if request.method == "GET":
+            return Response(EmployeeSerializer(employee, context={"request": request}).data)
+
+        profile, _ = EmployeeProfile.objects.get_or_create(
+            employee=employee, defaults={"organization": org}
+        )
+        profile_payload = request.data.get("profile", request.data)
+        serializer = EmployeeProfileSerializer(profile, data=profile_payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(EmployeeSerializer(employee, context={"request": request}).data)
+
+    @action(
+        detail=True,
+        methods=["get", "post"],
+        permission_classes=[
+            require_roles(
+                UserRole.ORG_ADMIN,
+                UserRole.HR_MANAGER,
+                UserRole.EMPLOYEE,
+                read_only_authenticated=True,
+            )
+        ],
+    )
+    def history(self, request, pk=None):
+        """List or add employment history entries for an employee."""
+        employee = self.get_object()
+        if request.method == "GET":
+            entries = employee.employment_history.all()
+            return Response(EmploymentHistorySerializer(entries, many=True).data)
+
+        if (
+            request.user.role == UserRole.EMPLOYEE
+            and employee.user_id != request.user.id
+            and employee.email != request.user.email
+        ):
+            return Response(
+                {"detail": "Employees may only modify their own employment history."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        serializer = EmploymentHistorySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        entry = EmploymentHistory.objects.create(
+            organization=employee.organization,
+            employee=employee,
+            **serializer.validated_data,
+        )
+        return Response(EmploymentHistorySerializer(entry).data, status=status.HTTP_201_CREATED)
