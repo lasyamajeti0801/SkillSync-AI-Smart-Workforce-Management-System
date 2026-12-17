@@ -10,12 +10,13 @@ from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
 from apps.organizations.tenant import TenantScopedViewSetMixin
 
-from .models import Department, Employee, EmployeeProfile, EmploymentHistory
+from .models import Department, Employee, EmployeeProfile, EmploymentHistory, Team
 from .serializers import (
     DepartmentSerializer,
     EmployeeProfileSerializer,
     EmployeeSerializer,
     EmploymentHistorySerializer,
+    TeamSerializer,
 )
 
 
@@ -55,6 +56,60 @@ class DepartmentViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
             for d in qs
         ]
         return Response({"departments": data})
+
+
+class TeamViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
+    """CRUD and member assignment operations for organization teams."""
+
+    queryset = Team.objects.select_related("department", "lead").prefetch_related("members")
+    serializer_class = TeamSerializer
+    permission_classes = [
+        require_roles(
+            UserRole.ORG_ADMIN,
+            UserRole.HR_MANAGER,
+            UserRole.PROJECT_MANAGER,
+            read_only_authenticated=True,
+        )
+    ]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
+    filterset_fields = ["department"]
+    search_fields = ["name", "description"]
+
+    @action(detail=True, methods=["post"], url_path="assign-member")
+    def assign_member(self, request, pk=None):
+        """Assign a tenant employee to this team."""
+        team = self.get_object()
+        employee_id = request.data.get("employee_id")
+        employee = Employee.objects.filter(
+            id=employee_id, organization_id=team.organization_id
+        ).first()
+        if not employee:
+            return Response(
+                {"detail": "Employee not found in this organization."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        employee.team = team
+        if not employee.department_id:
+            employee.department = team.department
+        employee.save(update_fields=["team", "department"])
+        team = self.get_object()
+        return Response(TeamSerializer(team).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="remove-member")
+    def remove_member(self, request, pk=None):
+        """Remove a tenant employee from this team."""
+        team = self.get_object()
+        employee_id = request.data.get("employee_id")
+        updated = Employee.objects.filter(
+            id=employee_id, organization_id=team.organization_id, team=team
+        ).update(team=None)
+        if not updated:
+            return Response(
+                {"detail": "Employee is not a member of this team."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        team = self.get_object()
+        return Response(TeamSerializer(team).data, status=status.HTTP_200_OK)
 
 
 class EmployeeViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):

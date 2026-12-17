@@ -1,5 +1,5 @@
 import { apiClient } from '@/services/api'
-import type { DepartmentRecord, EmployeePayload, EmployeeRecord } from '@/types/employee'
+import type { DepartmentRecord, EmployeePayload, EmployeeRecord, TeamRecord } from '@/types/employee'
 
 export interface PaginatedResponse<T> {
   count: number
@@ -54,5 +54,19 @@ export const employeeService = {
       }>
     }>('/employees/departments/analytics/')
     return resp.data.departments
+  },
+  async listTeams() {
+    const resp = await apiClient.get<PaginatedResponse<TeamRecord>>('/employees/teams/')
+    return resp.data
+  },
+  async createTeam(payload: { name: string; department: string; description?: string }) {
+    const resp = await apiClient.post<TeamRecord>('/employees/teams/', payload)
+    return resp.data
+  },
+  async assignTeamMember(teamId: string, employeeId: string) {
+    const resp = await apiClient.post<TeamRecord>(`/employees/teams/${teamId}/assign-member/`, {
+      employee_id: employeeId,
+    })
+    return resp.data
   },
 }
