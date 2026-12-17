@@ -65,6 +65,12 @@ const NAV_ITEMS: NavItem[] = [
     icon: Building2,
   },
   {
+    label: 'Teams',
+    to: '/teams',
+    roles: ['super_admin', 'org_admin', 'hr_manager', 'project_manager'],
+    icon: Users,
+  },
+  {
     label: 'My Profile',
     to: '/profile',
     roles: ['employee'],

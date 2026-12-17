@@ -3,7 +3,7 @@
 from django.db import transaction
 from rest_framework import serializers
 
-from .models import Department, Employee, EmployeeProfile, EmploymentHistory
+from .models import Department, Employee, EmployeeProfile, EmploymentHistory, Team
 
 
 class DepartmentSerializer(serializers.ModelSerializer):
@@ -23,6 +23,37 @@ class DepartmentSerializer(serializers.ModelSerializer):
             "manager",
             "manager_name",
             "employee_count",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
+
+
+class TeamMemberSummarySerializer(serializers.ModelSerializer):
+    full_name = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = Employee
+        fields = ["id", "employee_code", "full_name", "job_title", "availability_percentage"]
+
+
+class TeamSerializer(serializers.ModelSerializer):
+    department_name = serializers.CharField(source="department.name", read_only=True)
+    lead_name = serializers.CharField(source="lead.full_name", read_only=True, default=None)
+    member_count = serializers.IntegerField(source="members.count", read_only=True)
+    members_preview = TeamMemberSummarySerializer(source="members", many=True, read_only=True)
+
+    class Meta:
+        model = Team
+        fields = [
+            "id",
+            "name",
+            "department",
+            "department_name",
+            "lead",
+            "lead_name",
+            "description",
+            "member_count",
+            "members_preview",
             "created_at",
         ]
         read_only_fields = ["id", "created_at"]
