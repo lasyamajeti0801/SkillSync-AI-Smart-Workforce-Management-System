@@ -4,6 +4,7 @@ from django.db.models import Count
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ai_engine.explainability.shap_explainer import ShapExplanationService
 from ai_engine.forecasting.demand_forecaster import WorkforceDemandForecaster
 from ai_engine.recommendations.training_predictor import TrainingRequirementPredictor
 from ai_engine.skill_analysis.clustering import EmployeeSkillClusterer, EmployeeSkillVectorInput
@@ -176,3 +177,24 @@ class WorkforceForecastView(APIView):
                 limitations=output["limitations"],
             )
         return output
+
+
+class ModelExplainabilityView(APIView):
+    """Return SHAP feature-attribution explanations for Random Forest or XGBoost models."""
+
+    permission_classes = [require_roles(*ANALYTICS_VIEWER_ROLES)]
+
+    def get(self, request):
+        org = request.user.organization
+        target = request.query_params.get("target", "training").lower()
+        explainer = ShapExplanationService()
+
+        if target == "forecast":
+            forecaster = WorkforceDemandForecaster()
+            forecaster.fit_and_evaluate()
+            return Response(explainer.explain_demand_forecaster(forecaster))
+
+        records = extract_employee_prediction_features(org) if org else []
+        predictor = TrainingRequirementPredictor()
+        predictor.fit_and_evaluate()
+        return Response(explainer.explain_training_predictor(predictor, records))
