@@ -141,6 +141,18 @@ const NAV_ITEMS: NavItem[] = [
     icon: ShieldCheck,
   },
   {
+    label: 'Performance',
+    to: '/performance',
+    roles: [
+      'super_admin',
+      'org_admin',
+      'hr_manager',
+      'project_manager',
+      'employee',
+    ],
+    icon: LayoutDashboard,
+  },
+  {
     label: 'Assessments',
     to: '/assessments',
     roles: [
