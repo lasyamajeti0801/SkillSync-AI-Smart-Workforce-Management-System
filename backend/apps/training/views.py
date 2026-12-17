@@ -1,0 +1,125 @@
+"""API views for training courses, coordinator analytics, and training calendar."""
+
+from django.db.models import Avg
+from django.utils import timezone
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import filters, permissions, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.accounts.models import UserRole
+from apps.accounts.permissions import require_roles
+from apps.organizations.tenant import TenantScopedViewSetMixin
+
+from .models import EnrollmentStatus, TrainingCourse, TrainingEnrollment, TrainingFeedback
+from .serializers import TrainingCourseSerializer
+
+TRAINING_MANAGER_ROLES = (
+    UserRole.ORG_ADMIN,
+    UserRole.HR_MANAGER,
+    UserRole.TRAINING_COORDINATOR,
+)
+
+
+class TrainingCourseViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
+    """CRUD, filtering, and coordinator summary stats for training courses."""
+
+    queryset = TrainingCourse.objects.prefetch_related("target_skills", "enrollments")
+    serializer_class = TrainingCourseSerializer
+    permission_classes = [require_roles(*TRAINING_MANAGER_ROLES, read_only_authenticated=True)]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ["category", "course_format", "level", "is_active"]
+    search_fields = ["title", "code", "description", "instructor_name"]
+    ordering_fields = ["title", "duration_hours", "session_date", "created_at"]
+
+    def perform_create(self, serializer):
+        org = self.get_tenant_organization()
+        target_skills = serializer.validated_data.pop("target_skills", [])
+        course = serializer.save(organization=org, coordinator=self.request.user)
+        if target_skills:
+            tenant_skills = [s for s in target_skills if s.organization_id == org.id]
+            course.target_skills.set(tenant_skills)
+
+    def perform_update(self, serializer):
+        org = self.get_tenant_organization()
+        target_skills = serializer.validated_data.pop("target_skills", None)
+        course = serializer.save()
+        if target_skills is not None:
+            tenant_skills = [s for s in target_skills if s.organization_id == org.id]
+            course.target_skills.set(tenant_skills)
+
+    @action(detail=False, methods=["get"], url_path="stats")
+    def stats(self, request):
+        """Aggregate training enrollment, completion, and effectiveness statistics."""
+        org = self.get_tenant_organization()
+        courses = list(
+            TrainingCourse.objects.filter(organization=org).prefetch_related("enrollments")
+        )
+        enrollments = TrainingEnrollment.objects.filter(organization=org)
+        total_enrollments = enrollments.count()
+        completed_enrollments = enrollments.filter(status=EnrollmentStatus.COMPLETED).count()
+        completion_rate = (
+            round((completed_enrollments / total_enrollments) * 100, 1)
+            if total_enrollments
+            else 0.0
+        )
+        feedback_agg = TrainingFeedback.objects.filter(organization=org).aggregate(
+            avg_rating=Avg("rating"), avg_effectiveness=Avg("effectiveness_score")
+        )
+        upcoming = (
+            TrainingCourse.objects.filter(
+                organization=org,
+                is_active=True,
+                session_date__isnull=False,
+                session_date__gte=timezone.now(),
+            )
+            .order_by("session_date")
+            .values("id", "code", "title", "instructor_name", "session_date", "course_format")[:10]
+        )
+
+        by_course = [
+            {
+                "course_id": str(c.id),
+                "code": c.code,
+                "title": c.title,
+                "enrollments": c.enrollments.count(),
+                "completed": c.enrollments.filter(status=EnrollmentStatus.COMPLETED).count(),
+            }
+            for c in courses[:12]
+        ]
+
+        return Response(
+            {
+                "total_courses": len(courses),
+                "active_courses": sum(1 for c in courses if c.is_active),
+                "total_enrollments": total_enrollments,
+                "completed_enrollments": completed_enrollments,
+                "completion_rate": completion_rate,
+                "average_rating": round(float(feedback_agg["avg_rating"] or 0.0), 2),
+                "average_effectiveness": round(
+                    float(feedback_agg["avg_effectiveness"] or 0.0), 2
+                ),
+                "upcoming_sessions": list(upcoming),
+                "course_breakdown": by_course,
+            }
+        )
+
+
+class TrainingCalendarView(APIView):
+    """List upcoming and scheduled training sessions for the active tenant."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        org = request.user.organization
+        if not org:
+            return Response({"sessions": []})
+        qs = (
+            TrainingCourse.objects.filter(
+                organization=org, is_active=True, session_date__isnull=False
+            )
+            .order_by("session_date")
+            .prefetch_related("target_skills")
+        )
+        return Response({"sessions": TrainingCourseSerializer(qs, many=True).data})
