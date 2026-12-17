@@ -8,9 +8,13 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ai_engine.skill_analysis.gap_analyzer import (
+    aggregate_department_skill_gaps,
+    analyze_employee_skill_gap,
+)
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
-from apps.employees.models import Employee
+from apps.employees.models import Department, Employee
 from apps.organizations.tenant import TenantScopedViewSetMixin
 
 from .models import EmployeeSkill, Skill, SkillCategory, SkillType
@@ -240,4 +244,98 @@ class SkillMatrixView(APIView):
                 "rows": rows,
             },
             status=status.HTTP_200_OK,
+        )
+
+
+class SkillGapAnalysisView(APIView):
+    """Calculate an employee's skill gap against target skill requirements."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(tags=["Skills"], summary="Analyze Employee Skill Gap")
+    def post(self, request):
+        if not request.user.organization_id:
+            return Response(
+                {"detail": "No organization assigned."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        org = request.user.organization
+        employee_id = request.data.get("employee_id")
+        required_skills = request.data.get("required_skills", {})
+        if not isinstance(required_skills, dict) or not required_skills:
+            return Response(
+                {
+                    "detail": "required_skills must be a non-empty mapping of skill name to level (1-5)."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        employee = Employee.objects.filter(id=employee_id, organization=org).first()
+        if not employee:
+            return Response({"detail": "Employee not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        emp_skills = {
+            es.skill.name: es.proficiency_level
+            for es in EmployeeSkill.objects.filter(
+                organization=org, employee=employee
+            ).select_related("skill")
+        }
+        report = analyze_employee_skill_gap(emp_skills, required_skills)
+        report["employee"] = {"id": str(employee.id), "full_name": employee.full_name}
+        return Response(report, status=status.HTTP_200_OK)
+
+
+class DepartmentSkillGapReportView(APIView):
+    """Generate department-level skill gap report against top organizational benchmarks."""
+
+    permission_classes = [
+        require_roles(
+            UserRole.ORG_ADMIN,
+            UserRole.HR_MANAGER,
+            UserRole.PROJECT_MANAGER,
+            UserRole.TRAINING_COORDINATOR,
+        )
+    ]
+
+    @extend_schema(tags=["Skills"], summary="Department Skill Gap Report")
+    def get(self, request):
+        if not request.user.organization_id:
+            return Response(
+                {"detail": "No organization assigned."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        org = request.user.organization
+        dept_id = request.query_params.get("department")
+        target_level = int(request.query_params.get("target_level", 3))
+
+        depts = Department.objects.filter(organization=org)
+        if dept_id:
+            depts = depts.filter(id=dept_id)
+
+        top_skills = list(
+            Skill.objects.filter(organization=org, is_active=True).order_by("name")[:10]
+        )
+        benchmark = {s.name: max(1, min(5, target_level)) for s in top_skills}
+
+        reports = []
+        for dept in depts:
+            emps = Employee.objects.filter(organization=org, department=dept).prefetch_related(
+                "employee_skills__skill"
+            )
+            emp_payload = [
+                {
+                    "employee_id": str(e.id),
+                    "employee_name": e.full_name,
+                    "skills": {
+                        es.skill.name: es.proficiency_level for es in e.employee_skills.all()
+                    },
+                }
+                for e in emps
+            ]
+            summary = aggregate_department_skill_gaps(emp_payload, benchmark)
+            summary["department_id"] = str(dept.id)
+            summary["department_name"] = dept.name
+            summary["department_code"] = dept.code
+            reports.append(summary)
+
+        return Response(
+            {"benchmark_skills": benchmark, "departments": reports}, status=status.HTTP_200_OK
         )
