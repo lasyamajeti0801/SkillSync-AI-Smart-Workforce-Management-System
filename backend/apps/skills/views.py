@@ -3,14 +3,16 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
+from apps.employees.models import Employee
 from apps.organizations.tenant import TenantScopedViewSetMixin
 
-from .models import Skill, SkillCategory, SkillType
-from .serializers import SkillCategorySerializer, SkillSerializer
+from .models import EmployeeSkill, Skill, SkillCategory, SkillType
+from .serializers import EmployeeSkillSerializer, SkillCategorySerializer, SkillSerializer
 
 DEFAULT_TAXONOMY = [
     (
@@ -111,3 +113,68 @@ class SkillViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
                 if created:
                     created_skills += 1
         return Response({"created_skills": created_skills}, status=status.HTTP_200_OK)
+
+
+class EmployeeSkillViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
+    """Map employees to skills, update proficiency levels, and bulk assign skills."""
+
+    queryset = EmployeeSkill.objects.select_related("employee", "skill", "skill__category")
+    serializer_class = EmployeeSkillSerializer
+    permission_classes = [
+        require_roles(
+            UserRole.ORG_ADMIN,
+            UserRole.HR_MANAGER,
+            UserRole.PROJECT_MANAGER,
+            UserRole.EMPLOYEE,
+            read_only_authenticated=True,
+        )
+    ]
+    filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
+    filterset_fields = ["employee", "skill", "proficiency_level", "verified_by_assessment"]
+    ordering_fields = ["proficiency_level", "years_used"]
+
+    def _assert_can_modify_employee(self, employee: Employee):
+        user = self.request.user
+        if user.role == UserRole.EMPLOYEE:
+            if employee.user_id != user.id and employee.email != user.email:
+                raise PermissionDenied("Employees may only modify their own skill mappings.")
+
+    def perform_create(self, serializer):
+        org = self.get_tenant_organization()
+        employee = serializer.validated_data["employee"]
+        self._assert_can_modify_employee(employee)
+        serializer.save(organization=org)
+
+    def perform_update(self, serializer):
+        self._assert_can_modify_employee(serializer.instance.employee)
+        serializer.save()
+
+    @action(detail=False, methods=["post"], url_path="bulk-assign")
+    def bulk_assign(self, request):
+        """Upsert multiple skill mappings for a single employee."""
+        org = self.get_tenant_organization()
+        employee_id = request.data.get("employee")
+        items = request.data.get("skills", [])
+        employee = Employee.objects.filter(id=employee_id, organization=org).first()
+        if not employee:
+            return Response({"detail": "Employee not found."}, status=status.HTTP_404_NOT_FOUND)
+        self._assert_can_modify_employee(employee)
+
+        saved = []
+        for item in items:
+            skill = Skill.objects.filter(id=item.get("skill"), organization=org).first()
+            if not skill:
+                continue
+            level = max(1, min(5, int(item.get("proficiency_level", 1))))
+            obj, _ = EmployeeSkill.objects.update_or_create(
+                organization=org,
+                employee=employee,
+                skill=skill,
+                defaults={
+                    "proficiency_level": level,
+                    "years_used": item.get("years_used", 1.0),
+                },
+            )
+            saved.append(obj)
+
+        return Response(EmployeeSkillSerializer(saved, many=True).data, status=status.HTTP_200_OK)

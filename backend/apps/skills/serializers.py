@@ -2,7 +2,7 @@
 
 from rest_framework import serializers
 
-from .models import Skill, SkillCategory
+from .models import EmployeeSkill, Skill, SkillCategory
 
 
 class SkillCategorySerializer(serializers.ModelSerializer):
@@ -44,3 +44,44 @@ class SkillSerializer(serializers.ModelSerializer):
             if qs.exists():
                 raise serializers.ValidationError("This skill already exists in your catalog.")
         return value.strip()
+
+
+class EmployeeSkillSerializer(serializers.ModelSerializer):
+    employee_name = serializers.CharField(source="employee.full_name", read_only=True)
+    employee_code = serializers.CharField(source="employee.employee_code", read_only=True)
+    skill_name = serializers.CharField(source="skill.name", read_only=True)
+    skill_type = serializers.CharField(source="skill.skill_type", read_only=True)
+    category_name = serializers.CharField(
+        source="skill.category.name", read_only=True, default=None
+    )
+
+    class Meta:
+        model = EmployeeSkill
+        fields = [
+            "id",
+            "employee",
+            "employee_name",
+            "employee_code",
+            "skill",
+            "skill_name",
+            "skill_type",
+            "category_name",
+            "proficiency_level",
+            "years_used",
+            "verified_by_assessment",
+            "source",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "verified_by_assessment", "created_at", "updated_at"]
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        org_id = getattr(getattr(request, "user", None), "organization_id", None)
+        employee = attrs.get("employee") or getattr(self.instance, "employee", None)
+        skill = attrs.get("skill") or getattr(self.instance, "skill", None)
+        if org_id and employee and str(employee.organization_id) != str(org_id):
+            raise serializers.ValidationError("Employee does not belong to your organization.")
+        if org_id and skill and str(skill.organization_id) != str(org_id):
+            raise serializers.ValidationError("Skill does not belong to your organization.")
+        return attrs
