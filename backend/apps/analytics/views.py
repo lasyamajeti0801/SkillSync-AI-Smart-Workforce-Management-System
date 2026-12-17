@@ -1,6 +1,6 @@
 """API views for workforce intelligence, clustering, forecasting, and analytics."""
 
-from django.db.models import Avg, Count
+from django.db.models import Avg, Count, Q
 from django.http import HttpResponse
 from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.response import Response
@@ -356,29 +356,49 @@ def build_workforce_overview(org) -> dict:
     employees_qs = Employee.objects.filter(
         organization=org, employment_status=EmploymentStatus.ACTIVE
     )
-    total_employees = employees_qs.count()
-    avg_availability = float(
-        employees_qs.aggregate(avg=Avg("availability_percentage"))["avg"] or 100.0
+    emp_totals = employees_qs.aggregate(
+        total=Count("id"),
+        avg_avail=Avg("availability_percentage"),
     )
+    total_employees = emp_totals["total"] or 0
+    avg_availability = float(emp_totals["avg_avail"] if emp_totals["avg_avail"] is not None else 100.0)
     avg_utilization = round(max(0.0, 100.0 - avg_availability), 1)
 
-    departments = Department.objects.filter(organization=org).prefetch_related("employees")
+    # Constant-query grouped aggregations across departments (avoids N+1 per-department loops)
+    dept_emp_stats = {
+        row["department_id"]: row
+        for row in employees_qs.values("department_id").annotate(
+            headcount=Count("id"),
+            avg_avail=Avg("availability_percentage"),
+        )
+    }
+    dept_skill_stats = {
+        row["employee__department_id"]: row["avg_prof"]
+        for row in EmployeeSkill.objects.filter(
+            organization=org, employee__employment_status=EmploymentStatus.ACTIVE
+        )
+        .values("employee__department_id")
+        .annotate(avg_prof=Avg("proficiency_level"))
+    }
+    dept_project_stats = {
+        row["department_id"]: row["proj_count"]
+        for row in Project.objects.filter(
+            organization=org,
+            status__in=[ProjectStatus.PLANNING, ProjectStatus.ACTIVE],
+        )
+        .values("department_id")
+        .annotate(proj_count=Count("id"))
+    }
+
+    departments = list(Department.objects.filter(organization=org).only("id", "name"))
     dept_comparison = []
     for dept in departments:
-        dept_emps = dept.employees.filter(employment_status=EmploymentStatus.ACTIVE)
-        emp_count = dept_emps.count()
-        dept_avail = float(dept_emps.aggregate(avg=Avg("availability_percentage"))["avg"] or 100.0)
-        avg_prof = float(
-            EmployeeSkill.objects.filter(
-                organization=org, employee__in=dept_emps
-            ).aggregate(avg=Avg("proficiency_level"))["avg"]
-            or 0.0
+        emp_row = dept_emp_stats.get(dept.id) or {}
+        emp_count = emp_row.get("headcount", 0)
+        dept_avail = float(
+            emp_row["avg_avail"] if emp_row.get("avg_avail") is not None else 100.0
         )
-        active_projects = Project.objects.filter(
-            organization=org,
-            department=dept,
-            status__in=[ProjectStatus.PLANNING, ProjectStatus.ACTIVE],
-        ).count()
+        avg_prof = float(dept_skill_stats.get(dept.id) or 0.0)
         dept_comparison.append(
             {
                 "department_id": str(dept.id),
@@ -386,44 +406,55 @@ def build_workforce_overview(org) -> dict:
                 "headcount": emp_count,
                 "utilization_pct": round(max(0.0, 100.0 - dept_avail), 1),
                 "avg_proficiency": round(avg_prof, 2),
-                "active_projects": active_projects,
+                "active_projects": dept_project_stats.get(dept.id, 0),
             }
         )
 
-    unassigned_count = employees_qs.filter(department__isnull=True).count()
-    if unassigned_count:
+    unassigned = dept_emp_stats.get(None)
+    if unassigned and unassigned.get("headcount", 0):
+        un_avail = float(
+            unassigned["avg_avail"] if unassigned.get("avg_avail") is not None else 100.0
+        )
         dept_comparison.append(
             {
                 "department_id": None,
                 "department_name": "Unassigned",
-                "headcount": unassigned_count,
-                "utilization_pct": avg_utilization,
-                "avg_proficiency": 0.0,
-                "active_projects": 0,
+                "headcount": unassigned["headcount"],
+                "utilization_pct": round(max(0.0, 100.0 - un_avail), 1),
+                "avg_proficiency": round(float(dept_skill_stats.get(None) or 0.0), 2),
+                "active_projects": dept_project_stats.get(None, 0),
             }
         )
 
-    enrollments = TrainingEnrollment.objects.filter(organization=org)
-    total_enrollments = enrollments.count()
-    completed_enrollments = enrollments.filter(status=EnrollmentStatus.COMPLETED).count()
+    enroll_agg = TrainingEnrollment.objects.filter(organization=org).aggregate(
+        total=Count("id"),
+        completed=Count("id", filter=Q(status=EnrollmentStatus.COMPLETED)),
+    )
+    total_enrollments = enroll_agg["total"] or 0
+    completed_enrollments = enroll_agg["completed"] or 0
     training_completion_rate = (
         round((completed_enrollments / total_enrollments) * 100.0, 1)
         if total_enrollments
         else 0.0
     )
 
-    certs = Certification.objects.filter(organization=org)
+    cert_agg = Certification.objects.filter(organization=org).aggregate(
+        total=Count("id"),
+        verified=Count("id", filter=Q(verification_status=VerificationStatus.VERIFIED)),
+        pending=Count("id", filter=Q(verification_status=VerificationStatus.PENDING)),
+        expired=Count("id", filter=Q(verification_status=VerificationStatus.EXPIRED)),
+    )
     cert_summary = {
-        "total": certs.count(),
-        "verified": certs.filter(verification_status=VerificationStatus.VERIFIED).count(),
-        "pending": certs.filter(verification_status=VerificationStatus.PENDING).count(),
-        "expired": certs.filter(verification_status=VerificationStatus.EXPIRED).count(),
+        "total": cert_agg["total"] or 0,
+        "verified": cert_agg["verified"] or 0,
+        "pending": cert_agg["pending"] or 0,
+        "expired": cert_agg["expired"] or 0,
     }
 
     return {
         "organization_name": org.name,
         "total_employees": total_employees,
-        "department_count": departments.count(),
+        "department_count": len(departments),
         "average_utilization_pct": avg_utilization,
         "active_projects": Project.objects.filter(
             organization=org, status=ProjectStatus.ACTIVE
