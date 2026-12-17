@@ -2,9 +2,19 @@ import { useSelector } from 'react-redux'
 import type { RootState } from '@/store'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { OrgAdminDashboard } from '@/dashboards/OrgAdminDashboard'
+import { SuperAdminDashboard } from '@/dashboards/SuperAdminDashboard'
 
 export function DashboardRouterPage() {
   const { user } = useSelector((state: RootState) => state.auth)
+
+  if (user?.role === 'super_admin') {
+    return <SuperAdminDashboard />
+  }
+
+  if (user?.role === 'org_admin') {
+    return <OrgAdminDashboard />
+  }
 
   return (
     <div className="space-y-6">

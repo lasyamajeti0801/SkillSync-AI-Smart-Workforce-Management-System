@@ -1,6 +1,8 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute'
+import { OrgAdminDashboard } from '@/dashboards/OrgAdminDashboard'
+import { SuperAdminDashboard } from '@/dashboards/SuperAdminDashboard'
 import { DashboardRouterPage } from '@/pages/DashboardRouterPage'
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
 import { LoginPage } from '@/pages/LoginPage'
@@ -19,6 +21,26 @@ export function App() {
             <ProtectedRoute>
               <AppShell>
                 <DashboardRouterPage />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/organization"
+          element={
+            <ProtectedRoute allowedRoles={['org_admin', 'super_admin']}>
+              <AppShell>
+                <OrgAdminDashboard />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/platform-admin"
+          element={
+            <ProtectedRoute allowedRoles={['super_admin']}>
+              <AppShell>
+                <SuperAdminDashboard />
               </AppShell>
             </ProtectedRoute>
           }
