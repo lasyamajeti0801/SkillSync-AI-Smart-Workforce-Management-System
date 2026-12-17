@@ -166,6 +166,18 @@ const NAV_ITEMS: NavItem[] = [
     icon: Users,
   },
   {
+    label: 'Internal Jobs',
+    to: '/jobs',
+    roles: [
+      'super_admin',
+      'org_admin',
+      'hr_manager',
+      'project_manager',
+      'employee',
+    ],
+    icon: Building2,
+  },
+  {
     label: 'Assessments',
     to: '/assessments',
     roles: [

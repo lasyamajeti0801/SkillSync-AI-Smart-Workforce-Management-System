@@ -2,7 +2,7 @@
 
 from rest_framework import serializers
 
-from .models import CareerPath, CareerRoadmap
+from .models import CareerPath, CareerRoadmap, InternalJobPosting
 
 
 class CareerPathSerializer(serializers.ModelSerializer):
@@ -39,6 +39,25 @@ class CareerRoadmapSerializer(serializers.ModelSerializer):
             "missing_skills",
             "recommended_milestones",
             "is_active",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
+
+
+class InternalJobPostingSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = InternalJobPosting
+        fields = [
+            "id",
+            "title",
+            "code",
+            "department_name",
+            "employment_type",
+            "required_skills",
+            "min_experience_years",
+            "description",
+            "closing_date",
+            "is_open",
             "created_at",
         ]
         read_only_fields = ["id", "created_at"]
