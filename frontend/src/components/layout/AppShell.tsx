@@ -1,0 +1,166 @@
+import { useState, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useDispatch, useSelector } from 'react-redux'
+import {
+  Building2,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Moon,
+  ShieldCheck,
+  Sun,
+  Users,
+  X,
+} from 'lucide-react'
+import type { AppDispatch, RootState } from '@/store'
+import { setTheme } from '@/store/appSlice'
+import { logoutUser } from '@/store/authSlice'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import type { UserRole } from '@/types/auth'
+
+interface NavItem {
+  label: string
+  to: string
+  roles: UserRole[]
+  icon: typeof LayoutDashboard
+}
+
+const NAV_ITEMS: NavItem[] = [
+  {
+    label: 'Overview',
+    to: '/dashboard',
+    roles: [
+      'super_admin',
+      'org_admin',
+      'hr_manager',
+      'project_manager',
+      'employee',
+      'training_coordinator',
+    ],
+    icon: LayoutDashboard,
+  },
+  {
+    label: 'Organization',
+    to: '/organization',
+    roles: ['super_admin', 'org_admin'],
+    icon: Building2,
+  },
+  {
+    label: 'Platform Security',
+    to: '/platform-admin',
+    roles: ['super_admin'],
+    icon: ShieldCheck,
+  },
+  {
+    label: 'Workforce',
+    to: '/employees',
+    roles: ['super_admin', 'org_admin', 'hr_manager', 'project_manager'],
+    icon: Users,
+  },
+]
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const dispatch = useDispatch<AppDispatch>()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const { user } = useSelector((state: RootState) => state.auth)
+  const { theme } = useSelector((state: RootState) => state.app)
+  const [mobileOpen, setMobileOpen] = useState(false)
+
+  const visibleNav = NAV_ITEMS.filter((item) => user && item.roles.includes(user.role))
+
+  const handleThemeToggle = () => {
+    const next = theme === 'light' ? 'dark' : 'light'
+    dispatch(setTheme(next))
+    document.documentElement.classList.toggle('dark', next === 'dark')
+  }
+
+  const handleLogout = async () => {
+    await dispatch(logoutUser())
+    navigate('/login')
+  }
+
+  return (
+    <div className="min-h-screen bg-background text-foreground flex">
+      <aside
+        className={`${
+          mobileOpen ? 'fixed inset-y-0 left-0 z-40 block' : 'hidden'
+        } w-64 border-r bg-card md:block`}
+      >
+        <div className="flex h-16 items-center justify-between border-b px-6">
+          <Link to="/dashboard" className="text-lg font-bold tracking-tight text-primary">
+            SkillSync AI
+          </Link>
+          <button
+            type="button"
+            className="md:hidden"
+            aria-label="Close navigation menu"
+            onClick={() => setMobileOpen(false)}
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <nav aria-label="Main navigation" className="space-y-1 p-4">
+          {visibleNav.map((item) => {
+            const Icon = item.icon
+            const active = location.pathname === item.to
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                onClick={() => setMobileOpen(false)}
+                className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                  active
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {item.label}
+              </Link>
+            )
+          })}
+        </nav>
+      </aside>
+
+      <div className="flex flex-1 flex-col">
+        <header className="flex h-16 items-center justify-between border-b bg-card px-4 md:px-6">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              className="md:hidden"
+              aria-label="Open navigation menu"
+              onClick={() => setMobileOpen(true)}
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <span className="text-sm font-medium text-muted-foreground">
+              {user?.organization_name || 'Platform Governance'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <Badge variant="secondary">{user?.role.replace('_', ' ')}</Badge>
+            <span className="hidden text-sm font-medium sm:inline">{user?.full_name}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Toggle theme"
+              onClick={handleThemeToggle}
+            >
+              {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={handleLogout}>
+              <LogOut className="mr-1.5 h-4 w-4" />
+              Sign Out
+            </Button>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 md:p-6">{children}</main>
+      </div>
+    </div>
+  )
+}
