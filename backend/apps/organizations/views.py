@@ -12,6 +12,7 @@ from .serializers import (
     OrganizationSerializer,
     OrganizationSettingsSerializer,
 )
+from .tenant import TenantScopedViewSetMixin
 
 
 class OrganizationRegistrationView(APIView):
@@ -62,15 +63,8 @@ class OrganizationSettingsView(generics.RetrieveUpdateAPIView):
         return settings_obj
 
 
-class BranchViewSet(viewsets.ModelViewSet):
+class BranchViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
     """CRUD operations for branches belonging to the current tenant organization."""
 
+    queryset = Branch.objects.all()
     serializer_class = BranchSerializer
-
-    def get_queryset(self):
-        if not self.request.user.organization_id:
-            return Branch.objects.none()
-        return Branch.objects.filter(organization_id=self.request.user.organization_id)
-
-    def perform_create(self, serializer):
-        serializer.save(organization=self.request.user.organization)
