@@ -68,6 +68,11 @@ class PerformanceGoal(TenantScopedModel):
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["organization", "employee", "status"], name="idx_goal_org_emp_status"
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.employee.employee_code}: {self.title}"

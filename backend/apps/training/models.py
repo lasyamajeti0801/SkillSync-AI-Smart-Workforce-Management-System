@@ -67,6 +67,9 @@ class TrainingCourse(TenantScopedModel):
                 fields=["organization", "code"], name="uq_course_org_code"
             )
         ]
+        indexes = [
+            models.Index(fields=["organization", "is_active"], name="idx_course_org_active"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.code}: {self.title}"
