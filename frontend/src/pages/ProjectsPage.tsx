@@ -14,6 +14,22 @@ export function ProjectsPage() {
   const [deadline, setDeadline] = useState('')
   const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
+  const [recLoading, setRecLoading] = useState(false)
+  const [recommendations, setRecommendations] = useState<
+    Array<{
+      employee_id: string
+      employee_name: string
+      employee_code: string
+      job_title: string
+      availability_percentage: number
+      match_score: number
+      semantic_score: number
+      matched_skills: string[]
+      missing_skills: string[]
+      rationale: string
+    }>
+  >([])
 
   useEffect(() => {
     let active = true
@@ -29,6 +45,17 @@ export function ProjectsPage() {
       active = false
     }
   }, [tick])
+
+  const handleLoadRecommendations = async (projectId: string) => {
+    setSelectedProjectId(projectId)
+    setRecLoading(true)
+    try {
+      const data = await projectService.getRecommendations(projectId)
+      setRecommendations(data.recommendations)
+    } finally {
+      setRecLoading(false)
+    }
+  }
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault()
@@ -129,10 +156,57 @@ export function ProjectsPage() {
                   Requirements: {p.skill_requirements.length} skills · Allocations:{' '}
                   {p.assignments.length}
                 </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleLoadRecommendations(p.id)}
+                >
+                  AI Employee Recommendations
+                </Button>
               </CardContent>
             </Card>
           ))}
         </div>
+      )}
+
+      {selectedProjectId && (
+        <Card>
+          <CardHeader>
+            <CardTitle>AI Recommended Candidates (Advisory — Manager Approval Required)</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {recLoading ? (
+              <p className="text-sm text-muted-foreground">Computing semantic skill matches...</p>
+            ) : recommendations.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No active employees found in tenant.</p>
+            ) : (
+              recommendations.map((rec) => (
+                <div
+                  key={rec.employee_id}
+                  className="flex flex-col gap-2 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div>
+                    <p className="text-sm font-medium">
+                      {rec.employee_name} ({rec.employee_code}) · {rec.job_title || 'Specialist'}
+                    </p>
+                    <p className="text-xs text-muted-foreground">{rec.rationale}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Matched: {rec.matched_skills.join(', ') || 'None'}
+                      {rec.missing_skills.length > 0
+                        ? ` · Missing: ${rec.missing_skills.join(', ')}`
+                        : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline">{rec.availability_percentage}% free</Badge>
+                    <Badge>{rec.match_score}% match</Badge>
+                  </div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
       )}
     </div>
   )

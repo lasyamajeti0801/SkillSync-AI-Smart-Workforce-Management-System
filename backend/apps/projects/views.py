@@ -9,8 +9,15 @@ from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
+from ai_engine.employee_matching.matcher import (
+    EmployeeCandidate,
+    EmployeeMatcher,
+    EmployeeSkillItem,
+    RequiredSkillSpec,
+)
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
+from apps.employees.models import Employee, EmploymentStatus
 from apps.organizations.tenant import TenantScopedViewSetMixin
 from apps.skills.models import Skill
 
@@ -134,6 +141,102 @@ class ProjectViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
             )
             imported += 1
         return Response({"imported_count": imported}, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["get"])
+    def recommendations(self, request, pk=None):
+        """Return ranked explainable AI employee recommendations for a project."""
+        project = self.get_object()
+        limit = max(1, min(50, int(request.query_params.get("limit", 10))))
+        min_exp = float(request.query_params.get("min_experience", 0))
+        req_alloc = int(request.query_params.get("allocation_percentage", 50))
+
+        requirements = [
+            RequiredSkillSpec(
+                name=req.skill.name,
+                minimum_proficiency=req.minimum_proficiency,
+                is_mandatory=req.is_mandatory,
+            )
+            for req in project.skill_requirements.select_related("skill").all()
+        ]
+
+        employees = (
+            Employee.objects.filter(
+                organization=project.organization,
+                employment_status=EmploymentStatus.ACTIVE,
+            )
+            .select_related("user", "department")
+            .prefetch_related("employee_skills__skill")
+        )
+        emp_lookup: dict[str, Employee] = {}
+        candidates: list[EmployeeCandidate] = []
+        for emp in employees:
+            emp_id = str(emp.id)
+            emp_lookup[emp_id] = emp
+            candidates.append(
+                EmployeeCandidate(
+                    employee_id=emp_id,
+                    full_name=emp.full_name,
+                    employee_code=emp.employee_code,
+                    department=emp.department.name if emp.department else "",
+                    years_of_experience=float(emp.years_of_experience or 0),
+                    availability_percentage=int(emp.availability_percentage),
+                    skills=[
+                        EmployeeSkillItem(
+                            name=es.skill.name,
+                            proficiency=es.proficiency_level,
+                            verified=es.verified_by_assessment,
+                        )
+                        for es in emp.employee_skills.all()
+                    ],
+                )
+            )
+
+        matcher = EmployeeMatcher()
+        ranked = matcher.rank_candidates(
+            candidates=candidates,
+            requirements=requirements,
+            min_experience_years=min_exp,
+            required_allocation_pct=req_alloc,
+            limit=limit,
+        )
+
+        payload = []
+        for item in ranked:
+            emp = emp_lookup[item.employee_id]
+            matched_names = [
+                m["matched_employee_skill"]
+                for m in item.matched_skills
+                if m["matched_employee_skill"]
+            ]
+            payload.append(
+                {
+                    "employee_id": item.employee_id,
+                    "employee_name": item.full_name,
+                    "employee_code": item.employee_code,
+                    "job_title": emp.job_title,
+                    "department": item.department,
+                    "availability_percentage": item.availability_percentage,
+                    "match_score": item.overall_score,
+                    "skill_match_score": round(item.proficiency_score * 100, 2),
+                    "semantic_score": item.cosine_similarity,
+                    "experience_score": item.experience_score,
+                    "availability_score": item.availability_score,
+                    "matched_skills": matched_names,
+                    "missing_skills": item.missing_mandatory_skills,
+                    "rationale": item.explanation,
+                    "breakdown": item.matched_skills,
+                }
+            )
+
+        return Response(
+            {
+                "project_id": str(project.id),
+                "project_name": project.name,
+                "advisory_only": True,
+                "embedding_backend": matcher.engine.backend_name,
+                "recommendations": payload,
+            }
+        )
 
 
 class ProjectSkillRequirementViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
