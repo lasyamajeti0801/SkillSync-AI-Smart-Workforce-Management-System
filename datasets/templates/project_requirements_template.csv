@@ -1,0 +1,4 @@
+skill_name,minimum_proficiency,required_headcount,is_mandatory
+Python,4,2,true
+PostgreSQL,3,1,true
+React,3,1,false
