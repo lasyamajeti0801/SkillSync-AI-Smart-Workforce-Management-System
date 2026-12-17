@@ -9,8 +9,11 @@ from .views import (
     OrganizationProfileView,
     OrganizationRegistrationView,
     OrganizationSettingsView,
+    PermissionsCatalogView,
     PlatformOrganizationManageView,
+    RetentionCleanupView,
     SuperAdminOverviewView,
+    SystemHealthView,
 )
 
 router = DefaultRouter()
@@ -22,6 +25,9 @@ urlpatterns = [
     path("settings/", OrganizationSettingsView.as_view(), name="org-settings"),
     path("overview/", OrgAdminOverviewView.as_view(), name="org-overview"),
     path("platform-overview/", SuperAdminOverviewView.as_view(), name="platform-overview"),
+    path("system-health/", SystemHealthView.as_view(), name="system-health"),
+    path("retention/apply/", RetentionCleanupView.as_view(), name="retention-apply"),
+    path("permissions/", PermissionsCatalogView.as_view(), name="permissions-catalog"),
     path(
         "<uuid:pk>/subscription/",
         PlatformOrganizationManageView.as_view(),

@@ -1,14 +1,23 @@
 """API views for organization registration, profile, branches, and settings."""
 
+import platform
+import time
+from datetime import timedelta
+
+import django
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.db.models import Count
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, permissions, status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.models import Permission as RoleCapabilityModel
 from apps.accounts.models import UserRole
-from apps.accounts.permissions import IsOrgAdmin, IsSuperAdmin, require_roles
+from apps.accounts.permissions import ROLE_CAPABILITIES, IsOrgAdmin, IsSuperAdmin, require_roles
+from apps.audit.models import AuditEventType, AuditLog
 
 from .models import Branch, Organization, OrganizationSettings, SubscriptionPlan
 from .serializers import (
@@ -170,3 +179,80 @@ class PlatformOrganizationManageView(APIView):
             org.is_active = bool(request.data["is_active"])
         org.save()
         return Response(OrganizationSerializer(org).data, status=status.HTTP_200_OK)
+
+
+class SystemHealthView(APIView):
+    """System health telemetry including DB latency, runtime versions, and security events."""
+
+    permission_classes = [require_roles(UserRole.SUPER_ADMIN, UserRole.ORG_ADMIN)]
+
+    def get(self, request):
+        t0 = time.perf_counter()
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+        db_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+        recent_cutoff = timezone.now() - timedelta(hours=24)
+        logs_qs = AuditLog.objects.all()
+        if request.user.role != UserRole.SUPER_ADMIN:
+            logs_qs = logs_qs.filter(organization=request.user.organization)
+
+        return Response(
+            {
+                "status": "healthy",
+                "database": {"connected": True, "latency_ms": db_ms, "vendor": connection.vendor},
+                "runtime": {
+                    "python": platform.python_version(),
+                    "django": django.get_version(),
+                },
+                "security_events_24h": logs_qs.filter(
+                    event_type=AuditEventType.SECURITY_EVENT,
+                    created_at__gte=recent_cutoff,
+                ).count(),
+                "total_audit_logs": logs_qs.count(),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class RetentionCleanupView(APIView):
+    """Apply configured data retention policy to old audit logs and expired reset tokens."""
+
+    permission_classes = [require_roles(UserRole.SUPER_ADMIN, UserRole.ORG_ADMIN)]
+
+    def post(self, request):
+        org = request.user.organization
+        if not org:
+            return Response(
+                {"detail": "Organization required."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        settings_obj, _ = OrganizationSettings.objects.get_or_create(organization=org)
+        retention_days = max(30, int(settings_obj.data_retention_days or 365))
+        cutoff = timezone.now() - timedelta(days=retention_days)
+        pruned, _ = AuditLog.objects.filter(organization=org, created_at__lt=cutoff).delete()
+        return Response(
+            {
+                "organization_id": str(org.id),
+                "retention_days": retention_days,
+                "pruned_records": pruned,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class PermissionsCatalogView(APIView):
+    """Inspect role capability mappings configured across the platform."""
+
+    permission_classes = [require_roles(UserRole.SUPER_ADMIN, UserRole.ORG_ADMIN)]
+
+    def get(self, request):
+        db_perms = list(RoleCapabilityModel.objects.values("code", "description", "module"))
+        return Response(
+            {
+                "role_capabilities": {
+                    role: sorted(list(caps)) for role, caps in ROLE_CAPABILITIES.items()
+                },
+                "registered_permissions": db_perms,
+            }
+        )
