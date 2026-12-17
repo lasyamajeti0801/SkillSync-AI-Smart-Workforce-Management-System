@@ -5,6 +5,7 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     DepartmentViewSet,
+    EmployeeAvailabilityView,
     EmployeeImportTemplateView,
     EmployeeImportView,
     EmployeeViewSet,
@@ -19,6 +20,7 @@ router.register("", EmployeeViewSet, basename="employee")
 
 urlpatterns = [
     path("org-chart/", OrgChartView.as_view(), name="employee-org-chart"),
+    path("availability/", EmployeeAvailabilityView.as_view(), name="employee-availability"),
     path("import/", EmployeeImportView.as_view(), name="employee-import"),
     path("import-template/", EmployeeImportTemplateView.as_view(), name="employee-import-template"),
     path("", include(router.urls)),

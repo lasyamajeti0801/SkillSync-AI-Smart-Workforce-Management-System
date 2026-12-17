@@ -17,6 +17,7 @@ from apps.accounts.permissions import IsHRManager, require_roles
 from apps.organizations.tenant import TenantScopedViewSetMixin
 from apps.skills.models import EmployeeSkill, Skill, SkillSource
 
+from .availability import compute_employee_workload
 from .hierarchy import build_department_tree, build_reporting_tree
 from .importer import (
     generate_employee_template_xlsx,
@@ -430,6 +431,33 @@ class EmployeeViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
                 "resume_id": str(doc.id),
                 "verification_status": doc.verification_status,
                 "synced_skills_count": synced_count,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class EmployeeAvailabilityView(APIView):
+    """Return workforce availability calendar and over-allocation alerts."""
+
+    @extend_schema(tags=["Employees"], summary="Get Workforce Availability & Workload")
+    def get(self, request):
+        if not request.user.organization_id:
+            return Response(
+                {"detail": "No organization assigned."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        org_id = request.user.organization_id
+        employees = (
+            Employee.objects.filter(organization_id=org_id)
+            .select_related("department")
+            .order_by("last_name", "first_name")
+        )
+        items = [compute_employee_workload(emp) for emp in employees]
+        over_allocated = [item for item in items if item["is_over_allocated"]]
+        return Response(
+            {
+                "total_employees": len(items),
+                "over_allocated_count": len(over_allocated),
+                "employees": items,
             },
             status=status.HTTP_200_OK,
         )
