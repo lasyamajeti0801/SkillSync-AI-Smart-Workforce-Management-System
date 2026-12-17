@@ -4,6 +4,7 @@ import type { RootState } from '@/store'
 import { trainingService } from '@/services/trainingService'
 import type {
   CourseLevel,
+  CourseRecommendation,
   TrainingCourseRecord,
   TrainingEnrollmentRecord,
 } from '@/types/training'
@@ -25,6 +26,8 @@ export function TrainingPage() {
   const [category, setCategory] = useState('Engineering')
   const [level, setLevel] = useState<CourseLevel>('intermediate')
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null)
+  const [recommendations, setRecommendations] = useState<CourseRecommendation[]>([])
+  const [generatedPathTitle, setGeneratedPathTitle] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
@@ -55,6 +58,22 @@ export function TrainingPage() {
     }
   }
 
+  const handleLoadRecommendations = async () => {
+    const res = await trainingService.getRecommendations()
+    setRecommendations(res.recommendations)
+  }
+
+  const handleGeneratePath = async () => {
+    try {
+      const pathRes = await trainingService.generateLearningPath('Senior AI Engineer')
+      setGeneratedPathTitle(
+        `Created learning path: ${pathRes.title} (${(pathRes.ordered_courses || []).length} courses)`,
+      )
+    } catch {
+      setFeedbackMsg('Employee profile required to generate a personalized learning path.')
+    }
+  }
+
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault()
     await trainingService.createCourse({
@@ -72,11 +91,47 @@ export function TrainingPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Learning &amp; Course Catalog</h1>
-        <p className="text-sm text-muted-foreground">
-          Skill-aligned training programs, workshops, and learning schedules
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Learning &amp; Course Catalog</h1>
+            <p className="text-sm text-muted-foreground">
+              Skill-aligned training programs, workshops, and learning schedules
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={handleLoadRecommendations}>
+              AI Course Picks
+            </Button>
+            <Button type="button" onClick={handleGeneratePath}>
+              Generate Learning Path
+            </Button>
+          </div>
+        </div>
+        {generatedPathTitle && (
+          <p className="mt-2 text-xs font-medium text-primary">{generatedPathTitle}</p>
+        )}
       </div>
+
+      {recommendations.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Recommended Courses for Your Skill Gaps</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {recommendations.map((rec) => (
+              <div key={rec.course_id} className="rounded-md border p-3 text-sm">
+                <div className="flex items-center justify-between">
+                  <p className="font-medium">
+                    {rec.code} · {rec.title}
+                  </p>
+                  <Badge>{rec.relevance_score}% match</Badge>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">{rec.rationale}</p>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {canManage && (
         <Card>

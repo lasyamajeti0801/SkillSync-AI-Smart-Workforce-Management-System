@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from apps.skills.models import Skill
 
-from .models import EnrollmentStatus, TrainingCourse, TrainingEnrollment
+from .models import EnrollmentStatus, LearningPath, TrainingCourse, TrainingEnrollment
 
 
 class TrainingCourseSerializer(serializers.ModelSerializer):
@@ -72,4 +72,43 @@ class TrainingEnrollmentSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "status", "progress_percentage", "completed_at", "created_at"]
         extra_kwargs = {"employee": {"required": False}}
+
+
+class LearningPathSerializer(serializers.ModelSerializer):
+    employee_name = serializers.CharField(source="employee.full_name", read_only=True)
+    ordered_courses = serializers.SerializerMethodField()
+
+    class Meta:
+        model = LearningPath
+        fields = [
+            "id",
+            "employee",
+            "employee_name",
+            "title",
+            "target_role",
+            "description",
+            "ordered_course_ids",
+            "ordered_courses",
+            "priority_score",
+            "is_active",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
+
+    def get_ordered_courses(self, obj: LearningPath) -> list[dict]:
+        course_map = {str(c.id): c for c in obj.courses.all()}
+        ordered = []
+        for cid in obj.ordered_course_ids:
+            c = course_map.get(str(cid))
+            if c:
+                ordered.append(
+                    {
+                        "id": str(c.id),
+                        "code": c.code,
+                        "title": c.title,
+                        "level": c.level,
+                        "duration_hours": float(c.duration_hours),
+                    }
+                )
+        return ordered
 
