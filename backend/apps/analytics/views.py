@@ -1,11 +1,13 @@
 """API views for workforce intelligence, clustering, forecasting, and analytics."""
 
 from django.db.models import Count
+from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from ai_engine.explainability.shap_explainer import ShapExplanationService
 from ai_engine.forecasting.demand_forecaster import WorkforceDemandForecaster
+from ai_engine.model_evaluation import run_full_ai_evaluation
 from ai_engine.recommendations.training_predictor import TrainingRequirementPredictor
 from ai_engine.skill_analysis.clustering import EmployeeSkillClusterer, EmployeeSkillVectorInput
 from apps.accounts.models import UserRole
@@ -15,7 +17,7 @@ from apps.employees.models import Department, Employee, EmploymentStatus
 from apps.projects.models import ProjectSkillRequirement
 from apps.training.models import EnrollmentStatus
 
-from .models import WorkforceForecast
+from .models import AIModelVersion, WorkforceForecast
 
 ANALYTICS_VIEWER_ROLES = (
     UserRole.SUPER_ADMIN,
@@ -198,3 +200,57 @@ class ModelExplainabilityView(APIView):
         predictor = TrainingRequirementPredictor()
         predictor.fit_and_evaluate()
         return Response(explainer.explain_training_predictor(predictor, records))
+
+
+class AIModelVersionView(APIView):
+    """List persisted AI model evaluations and trigger live benchmark versioning."""
+
+    permission_classes = [require_roles(*ANALYTICS_VIEWER_ROLES)]
+
+    def get(self, request):
+        org = request.user.organization
+        qs = AIModelVersion.objects.filter(organization=org) if org else AIModelVersion.objects.none()
+        return Response(
+            {
+                "versions": [
+                    {
+                        "id": str(v.id),
+                        "model_name": v.model_name,
+                        "version_tag": v.version_tag,
+                        "algorithm": v.algorithm,
+                        "metrics": v.metrics,
+                        "is_synthetic_baseline": v.is_synthetic_baseline,
+                        "dataset_summary": v.dataset_summary,
+                        "created_at": v.created_at.isoformat(),
+                    }
+                    for v in qs[:40]
+                ]
+            }
+        )
+
+    def post(self, request):
+        org = request.user.organization
+        version_tag = str(request.data.get("version_tag") or "v1.0.0").strip()[:60]
+        snapshots = run_full_ai_evaluation(version_tag=version_tag)
+        created = []
+        for snap in snapshots:
+            rec = AIModelVersion.objects.create(
+                organization=org,
+                model_name=snap["model_name"],
+                version_tag=snap["version_tag"],
+                algorithm=snap["algorithm"],
+                metrics=snap["metrics"],
+                is_synthetic_baseline=snap["is_synthetic_baseline"],
+                dataset_summary=snap["dataset_summary"],
+            )
+            created.append(
+                {
+                    "id": str(rec.id),
+                    "model_name": rec.model_name,
+                    "version_tag": rec.version_tag,
+                    "algorithm": rec.algorithm,
+                    "metrics": rec.metrics,
+                    "is_synthetic_baseline": rec.is_synthetic_baseline,
+                }
+            )
+        return Response({"versions": created}, status=status.HTTP_201_CREATED)

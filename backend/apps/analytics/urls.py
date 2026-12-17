@@ -3,6 +3,7 @@
 from django.urls import path
 
 from .views import (
+    AIModelVersionView,
     ModelExplainabilityView,
     SkillClustersView,
     TrainingPredictionsView,
@@ -18,4 +19,5 @@ urlpatterns = [
     ),
     path("forecasts/", WorkforceForecastView.as_view(), name="analytics-forecasts"),
     path("explainability/", ModelExplainabilityView.as_view(), name="analytics-explainability"),
+    path("model-versions/", AIModelVersionView.as_view(), name="analytics-model-versions"),
 ]

@@ -2,6 +2,7 @@
 
 from django.contrib import admin
 
-from .models import WorkforceForecast
+from .models import AIModelVersion, WorkforceForecast
 
 admin.site.register(WorkforceForecast)
+admin.site.register(AIModelVersion)
