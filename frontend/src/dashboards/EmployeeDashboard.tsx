@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { employeeService } from '@/services/employeeService'
 import type { EmployeeRecord, WorkMode } from '@/types/employee'
 import { Badge } from '@/components/ui/badge'
@@ -14,6 +14,12 @@ export function EmployeeDashboard() {
   const [workMode, setWorkMode] = useState<WorkMode>('hybrid')
   const [qualification, setQualification] = useState('')
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
+  const [parsedResume, setParsedResume] = useState<{
+    id: string
+    skills: string[]
+    highest_qualification: string
+  } | null>(null)
+  const [resumeStatus, setResumeStatus] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -49,6 +55,34 @@ export function EmployeeDashboard() {
     })
     setEmployee(updated)
     setSavedNotice('Profile preferences updated.')
+  }
+
+  const handleResumeUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file || !employee) return
+    setResumeStatus('Parsing resume with AI...')
+    try {
+      const res = await employeeService.uploadResume(employee.id, file)
+      setParsedResume({
+        id: res.id,
+        skills: res.parsed_payload.skills.map((s) => s.name),
+        highest_qualification: res.parsed_payload.highest_qualification,
+      })
+      setResumeStatus(`Extracted ${res.parsed_payload.skills.length} skills. Review & verify below.`)
+    } catch {
+      setResumeStatus('Resume upload failed. Ensure .pdf or .docx under 10 MB.')
+    }
+  }
+
+  const handleVerifyResume = async () => {
+    if (!employee || !parsedResume) return
+    await employeeService.verifyResume(employee.id, {
+      resume_id: parsedResume.id,
+      skills: parsedResume.skills,
+      highest_qualification: parsedResume.highest_qualification,
+    })
+    setResumeStatus('Verified skills and qualification synced to your profile.')
+    setParsedResume(null)
   }
 
   if (loading) {
@@ -180,6 +214,35 @@ export function EmployeeDashboard() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>AI Resume Parser &amp; Skill Verification</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <input
+            type="file"
+            accept=".pdf,.docx"
+            aria-label="Upload PDF or DOCX resume"
+            onChange={handleResumeUpload}
+          />
+          {resumeStatus && <p className="text-xs text-muted-foreground">{resumeStatus}</p>}
+          {parsedResume && (
+            <div className="space-y-3 rounded-md border p-3">
+              <div className="flex flex-wrap gap-1.5">
+                {parsedResume.skills.map((sk) => (
+                  <Badge key={sk} variant="secondary">
+                    {sk}
+                  </Badge>
+                ))}
+              </div>
+              <Button type="button" size="sm" onClick={handleVerifyResume}>
+                Verify &amp; Sync Extracted Skills
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   )
 }

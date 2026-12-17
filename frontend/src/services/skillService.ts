@@ -40,4 +40,26 @@ export const skillService = {
     })
     return resp.data
   },
+  async getDepartmentGapReport(targetLevel = 3) {
+    const resp = await apiClient.get<{
+      benchmark_skills: Record<string, number>
+      departments: Array<{
+        department_id: string
+        department_name: string
+        department_code: string
+        employee_count: number
+        average_gap_score: number
+        average_readiness_score: number
+        top_missing_competencies: Array<{ skill: string; affected_employees: number }>
+      }>
+    }>('/skills/gap-reports/department/', { params: { target_level: targetLevel } })
+    return resp.data
+  },
+  async analyzeEmployeeGap(employeeId: string, requiredSkills: Record<string, number>) {
+    const resp = await apiClient.post('/skills/gap-analysis/', {
+      employee_id: employeeId,
+      required_skills: requiredSkills,
+    })
+    return resp.data
+  },
 }

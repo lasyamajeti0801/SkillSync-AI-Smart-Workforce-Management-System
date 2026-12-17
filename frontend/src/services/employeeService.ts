@@ -102,4 +102,28 @@ export const employeeService = {
     })
     return resp.data
   },
+  async uploadResume(employeeId: string, file: File) {
+    const formData = new FormData()
+    formData.append('file', file)
+    const resp = await apiClient.post<{
+      id: string
+      original_filename: string
+      parsed_payload: {
+        skills: Array<{ name: string; skill_type: string; confidence: number }>
+        highest_qualification: string
+        estimated_years_experience: number
+      }
+      verification_status: string
+    }>(`/employees/${employeeId}/upload-resume/`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    return resp.data
+  },
+  async verifyResume(
+    employeeId: string,
+    payload: { resume_id: string; skills: string[]; highest_qualification: string },
+  ) {
+    const resp = await apiClient.post(`/employees/${employeeId}/verify-resume/`, payload)
+    return resp.data
+  },
 }
