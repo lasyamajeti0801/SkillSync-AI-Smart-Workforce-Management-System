@@ -1,6 +1,7 @@
 """API views for workforce intelligence, clustering, forecasting, and analytics."""
 
 from django.db.models import Avg, Count
+from django.http import HttpResponse
 from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -26,6 +27,7 @@ from .models import (
     OrganizationPolicyDocument,
     WorkforceForecast,
 )
+from .reports import build_workforce_pdf_report
 
 ANALYTICS_VIEWER_ROLES = (
     UserRole.SUPER_ADMIN,
@@ -443,3 +445,21 @@ class WorkforceAnalyticsOverviewView(APIView):
         if not org:
             return Response({"total_employees": 0, "department_comparison": []})
         return Response(build_workforce_overview(org))
+
+
+class WorkforcePdfReportView(APIView):
+    """Download tenant workforce executive summary and department tables as PDF."""
+
+    permission_classes = [require_roles(*ANALYTICS_VIEWER_ROLES)]
+
+    def get(self, request):
+        org = request.user.organization
+        if not org:
+            return Response(
+                {"detail": "Organization required."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        overview = build_workforce_overview(org)
+        pdf_bytes = build_workforce_pdf_report(overview)
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = 'attachment; filename="skillsync_workforce_report.pdf"'
+        return response
