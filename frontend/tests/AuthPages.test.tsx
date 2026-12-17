@@ -72,7 +72,8 @@ describe('Authentication frontend views', () => {
         </MemoryRouter>
       </Provider>,
     )
-    expect(screen.getByText('Welcome, Maya Lin')).toBeInTheDocument()
+    expect(screen.getByText('Maya Lin')).toBeInTheDocument()
+    expect(screen.getByText('Acme Robotics')).toBeInTheDocument()
     expect(screen.getByText('Organization')).toBeInTheDocument()
     expect(screen.queryByText('Platform Security')).not.toBeInTheDocument()
   })
