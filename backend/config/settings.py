@@ -1,10 +1,11 @@
 """Django settings for SkillSync AI – Smart Workforce Management System."""
 
 import os
+from datetime import timedelta
 from pathlib import Path
 
 from .database import build_database_config
-from .env import get_bool, get_list, load_project_env
+from .env import get_bool, get_int, get_list, load_project_env
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BASE_DIR.parent
@@ -27,6 +28,7 @@ INSTALLED_APPS = [
     "django_filters",
     "channels",
     "drf_spectacular",
+    "rest_framework_simplejwt.token_blacklist",
     # SkillSync AI apps
     "apps.core",
     "apps.accounts",
@@ -99,6 +101,7 @@ CORS_ALLOWED_ORIGINS = get_list(
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
@@ -120,6 +123,15 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
+}
+
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=get_int("JWT_ACCESS_TOKEN_MINUTES", 30)),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=get_int("JWT_REFRESH_TOKEN_DAYS", 7)),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "UPDATE_LAST_LOGIN": True,
+    "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
 CHANNEL_LAYERS = {
