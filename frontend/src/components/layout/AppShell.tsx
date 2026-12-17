@@ -97,6 +97,12 @@ const NAV_ITEMS: NavItem[] = [
     icon: ShieldCheck,
   },
   {
+    label: 'Skill Matrix',
+    to: '/skill-matrix',
+    roles: ['super_admin', 'org_admin', 'hr_manager', 'project_manager', 'training_coordinator'],
+    icon: LayoutDashboard,
+  },
+  {
     label: 'My Profile',
     to: '/profile',
     roles: ['employee'],
