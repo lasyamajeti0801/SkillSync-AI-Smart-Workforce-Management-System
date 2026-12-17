@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "apps.analytics",
     "apps.careers",
     "apps.notifications",
+    "apps.audit",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -60,6 +61,7 @@ MIDDLEWARE = [
     "apps.organizations.middleware.TenantIsolationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "apps.audit.middleware.AuditLogMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
