@@ -109,6 +109,12 @@ const NAV_ITEMS: NavItem[] = [
     icon: LayoutDashboard,
   },
   {
+    label: 'Projects',
+    to: '/projects',
+    roles: ['super_admin', 'org_admin', 'hr_manager', 'project_manager', 'employee'],
+    icon: LayoutDashboard,
+  },
+  {
     label: 'Assessments',
     to: '/assessments',
     roles: [

@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { OrgAdminDashboard } from '@/dashboards/OrgAdminDashboard'
 import { SuperAdminDashboard } from '@/dashboards/SuperAdminDashboard'
 import { EmployeeDashboard } from '@/dashboards/EmployeeDashboard'
+import { ManagerDashboard } from '@/dashboards/ManagerDashboard'
 
 export function DashboardRouterPage() {
   const { user } = useSelector((state: RootState) => state.auth)
@@ -19,6 +20,10 @@ export function DashboardRouterPage() {
 
   if (user?.role === 'employee') {
     return <EmployeeDashboard />
+  }
+
+  if (user?.role === 'project_manager') {
+    return <ManagerDashboard />
   }
 
   return (
