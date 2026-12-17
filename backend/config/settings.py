@@ -29,7 +29,10 @@ INSTALLED_APPS = [
     "drf_spectacular",
     # SkillSync AI apps
     "apps.core",
+    "apps.accounts",
 ]
+
+AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
