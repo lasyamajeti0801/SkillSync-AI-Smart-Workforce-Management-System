@@ -12,6 +12,7 @@ import { OrgChartPage } from '@/pages/OrgChartPage'
 import { SkillLibraryPage } from '@/pages/SkillLibraryPage'
 import { SkillMatrixPage } from '@/pages/SkillMatrixPage'
 import { AssessmentsPage } from '@/pages/AssessmentsPage'
+import { SkillGapPage } from '@/pages/SkillGapPage'
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { RegisterOrgPage } from '@/pages/RegisterOrgPage'
@@ -121,6 +122,24 @@ export function App() {
             <ProtectedRoute>
               <AppShell>
                 <AssessmentsPage />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/skill-gaps"
+          element={
+            <ProtectedRoute
+              allowedRoles={[
+                'super_admin',
+                'org_admin',
+                'hr_manager',
+                'project_manager',
+                'training_coordinator',
+              ]}
+            >
+              <AppShell>
+                <SkillGapPage />
               </AppShell>
             </ProtectedRoute>
           }

@@ -103,6 +103,12 @@ const NAV_ITEMS: NavItem[] = [
     icon: LayoutDashboard,
   },
   {
+    label: 'Skill Gaps',
+    to: '/skill-gaps',
+    roles: ['super_admin', 'org_admin', 'hr_manager', 'project_manager', 'training_coordinator'],
+    icon: LayoutDashboard,
+  },
+  {
     label: 'Assessments',
     to: '/assessments',
     roles: [
