@@ -15,6 +15,7 @@ import { AssessmentsPage } from '@/pages/AssessmentsPage'
 import { SkillGapPage } from '@/pages/SkillGapPage'
 import { ProjectsPage } from '@/pages/ProjectsPage'
 import { TrainingPage } from '@/pages/TrainingPage'
+import { CertificationsPage } from '@/pages/CertificationsPage'
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { RegisterOrgPage } from '@/pages/RegisterOrgPage'
@@ -162,6 +163,16 @@ export function App() {
             <ProtectedRoute>
               <AppShell>
                 <TrainingPage />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/certifications"
+          element={
+            <ProtectedRoute>
+              <AppShell>
+                <CertificationsPage />
               </AppShell>
             </ProtectedRoute>
           }
