@@ -22,12 +22,15 @@ from ai_engine.optimization.allocator import (
 )
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
+from apps.employees.availability import compute_employee_workload, sync_employee_availability
 from apps.employees.models import Employee, EmploymentStatus
 from apps.organizations.tenant import TenantScopedViewSetMixin
 from apps.skills.models import Skill
 
 from .models import (
+    AssignmentStatus,
     Project,
+    ProjectAssignment,
     ProjectMilestone,
     ProjectPriority,
     ProjectSkillRequirement,
@@ -36,6 +39,7 @@ from .models import (
     TaskStatus,
 )
 from .serializers import (
+    ProjectAssignmentSerializer,
     ProjectMilestoneSerializer,
     ProjectSerializer,
     ProjectSkillRequirementSerializer,
@@ -351,6 +355,130 @@ class ProjectViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
             min_allocation_pct=min_alloc,
         )
         return Response(plan.to_dict(), status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="propose-allocation")
+    def propose_allocation(self, request, pk=None):
+        """Create a proposed project allocation pending explicit manager approval."""
+        project = self.get_object()
+        employee_id = request.data.get("employee")
+        employee = (
+            Employee.objects.filter(id=employee_id, organization=project.organization)
+            .prefetch_related("employee_skills__skill")
+            .first()
+        )
+        if not employee:
+            return Response(
+                {"detail": "Employee not found in organization."}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        alloc_pct = max(5, min(100, int(request.data.get("allocation_percentage", 50))))
+        role_on_project = (request.data.get("role_on_project") or "Contributor").strip()[:120]
+
+        reqs = [
+            RequiredSkillSpec(
+                name=r.skill.name,
+                minimum_proficiency=r.minimum_proficiency,
+                is_mandatory=r.is_mandatory,
+            )
+            for r in project.skill_requirements.select_related("skill").all()
+        ]
+        matcher = EmployeeMatcher()
+        match_res = matcher.match_candidate(
+            EmployeeCandidate(
+                employee_id=str(employee.id),
+                full_name=employee.full_name,
+                employee_code=employee.employee_code,
+                years_of_experience=float(employee.years_of_experience or 0),
+                availability_percentage=int(employee.availability_percentage),
+                skills=[
+                    EmployeeSkillItem(name=es.skill.name, proficiency=es.proficiency_level)
+                    for es in employee.employee_skills.all()
+                ],
+            ),
+            requirements=reqs,
+            required_allocation_pct=alloc_pct,
+        )
+
+        workload = compute_employee_workload(employee)
+        would_overallocate = (workload["allocated_percentage"] + alloc_pct) > 100
+
+        assignment, _ = ProjectAssignment.objects.update_or_create(
+            organization=project.organization,
+            project=project,
+            employee=employee,
+            defaults={
+                "role_on_project": role_on_project,
+                "allocation_percentage": alloc_pct,
+                "status": AssignmentStatus.PROPOSED,
+                "match_score": match_res.overall_score,
+                "explanation": {
+                    "rationale": match_res.explanation,
+                    "cosine_similarity": match_res.cosine_similarity,
+                    "would_overallocate": would_overallocate,
+                },
+                "approved_by": None,
+            },
+        )
+        data = ProjectAssignmentSerializer(assignment).data
+        return Response(
+            {
+                **data,
+                "would_overallocate": would_overallocate,
+                "current_allocated_percentage": workload["allocated_percentage"],
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ProjectAssignmentViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
+    """Manage project allocations and explicit human manager approval workflow."""
+
+    queryset = ProjectAssignment.objects.select_related("project", "employee", "approved_by")
+    serializer_class = ProjectAssignmentSerializer
+    permission_classes = [require_roles(*PROJECT_MANAGER_ROLES, read_only_authenticated=True)]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ["project", "employee", "status"]
+
+    @action(detail=True, methods=["post"])
+    def decide(self, request, pk=None):
+        """Approve or reject a proposed allocation and sync employee availability."""
+        assignment = self.get_object()
+        decision = str(request.data.get("decision", "")).strip().lower()
+        if decision not in ("approve", "reject"):
+            return Response(
+                {"detail": "decision must be 'approve' or 'reject'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if decision == "approve":
+            workload = compute_employee_workload(assignment.employee)
+            other_allocated = workload["allocated_percentage"]
+            if assignment.status == AssignmentStatus.APPROVED:
+                other_allocated = max(0, other_allocated - assignment.allocation_percentage)
+            allow_over = bool(request.data.get("allow_overallocation", False))
+            if (other_allocated + assignment.allocation_percentage) > 100 and not allow_over:
+                return Response(
+                    {
+                        "detail": "Approving allocation would exceed 100% employee capacity.",
+                        "current_allocated": other_allocated,
+                        "requested_allocation": assignment.allocation_percentage,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            assignment.status = AssignmentStatus.APPROVED
+        else:
+            assignment.status = AssignmentStatus.REJECTED
+
+        assignment.approved_by = request.user
+        assignment.save(update_fields=["status", "approved_by"])
+        new_avail = sync_employee_availability(assignment.employee)
+        return Response(
+            {
+                **ProjectAssignmentSerializer(assignment).data,
+                "employee_availability_percentage": new_avail,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class ProjectSkillRequirementViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
