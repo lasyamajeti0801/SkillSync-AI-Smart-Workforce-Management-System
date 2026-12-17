@@ -1,5 +1,7 @@
 """API views for certification uploads, verification workflow, and reports."""
 
+from datetime import timedelta
+
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, permissions, serializers, status, viewsets
@@ -13,6 +15,7 @@ from apps.organizations.tenant import TenantScopedViewSetMixin
 
 from .models import Certification, VerificationStatus
 from .serializers import CertificationSerializer
+from .tasks import process_certification_expiry
 
 CERT_VERIFIER_ROLES = (
     UserRole.SUPER_ADMIN,
@@ -92,3 +95,35 @@ class CertificationViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
                 "expired": qs.filter(expiry_date__lt=today).count(),
             }
         )
+
+    @action(detail=False, methods=["get"])
+    def expiring(self, request):
+        """List credentials expiring within the next N days (default 30)."""
+        days = max(1, min(365, int(request.query_params.get("days", 30))))
+        today = timezone.now().date()
+        horizon = today + timedelta(days=days)
+        qs = (
+            self.get_queryset()
+            .filter(expiry_date__gte=today, expiry_date__lte=horizon)
+            .order_by("expiry_date")
+        )
+        return Response(
+            {
+                "days_ahead": days,
+                "count": qs.count(),
+                "results": CertificationSerializer(qs, many=True).data,
+            }
+        )
+
+    @action(detail=False, methods=["post"], url_path="send-reminders")
+    def send_reminders(self, request):
+        """Trigger certification renewal reminders synchronously for the active organization."""
+        if request.user.role not in CERT_VERIFIER_ROLES:
+            return Response(
+                {"detail": "Only HR, Training Coordinators, or Admins can dispatch reminders."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        days = max(1, min(365, int(request.data.get("days_ahead", 30))))
+        org = self.get_tenant_organization()
+        summary = process_certification_expiry(days_ahead=days, organization_id=str(org.id))
+        return Response(summary, status=status.HTTP_200_OK)
