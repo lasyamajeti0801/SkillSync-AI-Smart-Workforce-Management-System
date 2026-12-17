@@ -6,6 +6,7 @@ import { SuperAdminDashboard } from '@/dashboards/SuperAdminDashboard'
 import { EmployeeDashboard } from '@/dashboards/EmployeeDashboard'
 import { DashboardRouterPage } from '@/pages/DashboardRouterPage'
 import { EmployeeDirectoryPage } from '@/pages/EmployeeDirectoryPage'
+import { DepartmentsPage } from '@/pages/DepartmentsPage'
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { RegisterOrgPage } from '@/pages/RegisterOrgPage'
@@ -53,6 +54,16 @@ export function App() {
             <ProtectedRoute allowedRoles={['super_admin', 'org_admin', 'hr_manager', 'project_manager']}>
               <AppShell>
                 <EmployeeDirectoryPage />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/departments"
+          element={
+            <ProtectedRoute allowedRoles={['super_admin', 'org_admin', 'hr_manager']}>
+              <AppShell>
+                <DepartmentsPage />
               </AppShell>
             </ProtectedRoute>
           }
