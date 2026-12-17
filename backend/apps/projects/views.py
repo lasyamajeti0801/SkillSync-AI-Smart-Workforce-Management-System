@@ -15,6 +15,11 @@ from ai_engine.employee_matching.matcher import (
     EmployeeSkillItem,
     RequiredSkillSpec,
 )
+from ai_engine.optimization.allocator import (
+    AllocationCandidate,
+    ProjectDemand,
+    ResourceAllocationOptimizer,
+)
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
 from apps.employees.models import Employee, EmploymentStatus
@@ -24,7 +29,9 @@ from apps.skills.models import Skill
 from .models import (
     Project,
     ProjectMilestone,
+    ProjectPriority,
     ProjectSkillRequirement,
+    ProjectStatus,
     ProjectTask,
     TaskStatus,
 )
@@ -237,6 +244,113 @@ class ProjectViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
                 "recommendations": payload,
             }
         )
+
+    @action(detail=False, methods=["post"], url_path="optimize-allocations")
+    def optimize_allocations(self, request):
+        """Run Google OR-Tools constrained optimization across tenant projects and employees."""
+        org = self.get_tenant_organization()
+        project_ids = request.data.get("project_ids") or []
+        min_alloc = max(10, min(100, int(request.data.get("min_allocation_pct", 25))))
+        preferred_alloc = max(min_alloc, min(100, int(request.data.get("preferred_allocation_pct", 50))))
+
+        projects_qs = Project.objects.filter(
+            organization=org,
+            status__in=[ProjectStatus.PLANNING, ProjectStatus.ACTIVE],
+        ).prefetch_related("skill_requirements__skill")
+        if project_ids:
+            projects_qs = projects_qs.filter(id__in=project_ids)
+        projects = list(projects_qs)
+
+        employees = list(
+            Employee.objects.filter(
+                organization=org,
+                employment_status=EmploymentStatus.ACTIVE,
+            )
+            .select_related("department")
+            .prefetch_related("employee_skills__skill")
+        )
+
+        priority_weights = {
+            ProjectPriority.LOW: 1.0,
+            ProjectPriority.MEDIUM: 1.3,
+            ProjectPriority.HIGH: 1.7,
+            ProjectPriority.CRITICAL: 2.2,
+        }
+
+        matcher = EmployeeMatcher()
+        match_scores: dict[tuple[str, str], float] = {}
+
+        matcher_candidates = [
+            EmployeeCandidate(
+                employee_id=str(emp.id),
+                full_name=emp.full_name,
+                employee_code=emp.employee_code,
+                department=emp.department.name if emp.department else "",
+                years_of_experience=float(emp.years_of_experience or 0),
+                availability_percentage=int(emp.availability_percentage),
+                skills=[
+                    EmployeeSkillItem(
+                        name=es.skill.name,
+                        proficiency=es.proficiency_level,
+                        verified=es.verified_by_assessment,
+                    )
+                    for es in emp.employee_skills.all()
+                ],
+            )
+            for emp in employees
+        ]
+
+        demands: list[ProjectDemand] = []
+        for proj in projects:
+            reqs = [
+                RequiredSkillSpec(
+                    name=req.skill.name,
+                    minimum_proficiency=req.minimum_proficiency,
+                    is_mandatory=req.is_mandatory,
+                )
+                for req in proj.skill_requirements.all()
+            ]
+            headcount = max(
+                1,
+                sum(r.required_headcount for r in proj.skill_requirements.all())
+                if proj.skill_requirements.exists()
+                else 2,
+            )
+            demands.append(
+                ProjectDemand(
+                    project_id=str(proj.id),
+                    project_code=proj.code,
+                    project_name=proj.name,
+                    required_headcount=headcount,
+                    priority_weight=priority_weights.get(proj.priority, 1.0),
+                    preferred_allocation_pct=preferred_alloc,
+                )
+            )
+            for mc in matcher_candidates:
+                res = matcher.match_candidate(
+                    candidate=mc,
+                    requirements=reqs,
+                    required_allocation_pct=preferred_alloc,
+                )
+                match_scores[(mc.employee_id, str(proj.id))] = res.overall_score
+
+        opt_candidates = [
+            AllocationCandidate(
+                employee_id=str(emp.id),
+                full_name=emp.full_name,
+                employee_code=emp.employee_code,
+                availability_percentage=int(emp.availability_percentage),
+            )
+            for emp in employees
+        ]
+        optimizer = ResourceAllocationOptimizer()
+        plan = optimizer.optimize(
+            candidates=opt_candidates,
+            projects=demands,
+            match_scores=match_scores,
+            min_allocation_pct=min_alloc,
+        )
+        return Response(plan.to_dict(), status=status.HTTP_200_OK)
 
 
 class ProjectSkillRequirementViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
