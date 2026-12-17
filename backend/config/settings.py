@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "apps.employees",
     "apps.skills",
     "apps.assessments",
+    "apps.projects",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
