@@ -12,6 +12,7 @@ from .views import (
     WorkforceAnalyticsOverviewView,
     WorkforceAssistantView,
     WorkforceForecastView,
+    WorkforcePdfReportView,
 )
 
 router = DefaultRouter()
@@ -19,6 +20,7 @@ router.register("policies", OrganizationPolicyViewSet, basename="organization-po
 
 urlpatterns = [
     path("overview/", WorkforceAnalyticsOverviewView.as_view(), name="analytics-overview"),
+    path("reports/pdf/", WorkforcePdfReportView.as_view(), name="analytics-report-pdf"),
     path("skill-clusters/", SkillClustersView.as_view(), name="analytics-skill-clusters"),
     path(
         "training-predictions/",
