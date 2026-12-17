@@ -1,10 +1,13 @@
-"""Downloadable enterprise PDF workforce report generation via ReportLab."""
+"""Downloadable enterprise PDF and Excel workforce report generation."""
 
 from __future__ import annotations
 
 import io
+from collections.abc import Sequence
 from typing import Any
 
+from openpyxl import Workbook
+from openpyxl.styles import Font
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet
@@ -77,3 +80,64 @@ def build_workforce_pdf_report(overview: dict[str, Any]) -> bytes:
     elements.append(dept_table)
     doc.build(elements)
     return buffer.getvalue()
+
+
+def build_workforce_excel_report(
+    overview: dict[str, Any], employee_rows: Sequence[dict[str, Any]] | None = None
+) -> bytes:
+    """Render a multi-sheet OpenPyXL workbook covering KPIs, departments, and utilization."""
+    wb = Workbook()
+    ws_kpi = wb.active
+    ws_kpi.title = "Executive Overview"
+    ws_kpi.append(["Metric", "Value"])
+    for cell in ws_kpi[1]:
+        cell.font = Font(bold=True)
+
+    cert = overview.get("certification_summary", {})
+    ws_kpi.append(["Organization", overview.get("organization_name", "")])
+    ws_kpi.append(["Total Active Employees", overview.get("total_employees", 0)])
+    ws_kpi.append(["Department Count", overview.get("department_count", 0)])
+    ws_kpi.append(["Average Utilization (%)", overview.get("average_utilization_pct", 0)])
+    ws_kpi.append(["Active Projects", overview.get("active_projects", 0)])
+    ws_kpi.append(["Training Completion Rate (%)", overview.get("training_completion_rate", 0)])
+    ws_kpi.append(["Verified Certifications", cert.get("verified", 0)])
+    ws_kpi.append(["Expired Certifications", cert.get("expired", 0)])
+
+    ws_dept = wb.create_sheet("Department Comparison")
+    ws_dept.append(
+        ["Department", "Headcount", "Utilization %", "Avg Proficiency", "Active Projects"]
+    )
+    for cell in ws_dept[1]:
+        cell.font = Font(bold=True)
+    for dept in overview.get("department_comparison", []):
+        ws_dept.append(
+            [
+                dept.get("department_name", ""),
+                dept.get("headcount", 0),
+                dept.get("utilization_pct", 0),
+                dept.get("avg_proficiency", 0),
+                dept.get("active_projects", 0),
+            ]
+        )
+
+    ws_emp = wb.create_sheet("Employees & Utilization")
+    ws_emp.append(
+        ["Employee Code", "Full Name", "Department", "Job Title", "Experience (Yrs)", "Availability %"]
+    )
+    for cell in ws_emp[1]:
+        cell.font = Font(bold=True)
+    for row in employee_rows or []:
+        ws_emp.append(
+            [
+                row.get("employee_code", ""),
+                row.get("full_name", ""),
+                row.get("department_name", ""),
+                row.get("job_title", ""),
+                row.get("years_of_experience", 0),
+                row.get("availability_percentage", 100),
+            ]
+        )
+
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()

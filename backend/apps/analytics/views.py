@@ -27,7 +27,7 @@ from .models import (
     OrganizationPolicyDocument,
     WorkforceForecast,
 )
-from .reports import build_workforce_pdf_report
+from .reports import build_workforce_excel_report, build_workforce_pdf_report
 
 ANALYTICS_VIEWER_ROLES = (
     UserRole.SUPER_ADMIN,
@@ -462,4 +462,41 @@ class WorkforcePdfReportView(APIView):
         pdf_bytes = build_workforce_pdf_report(overview)
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = 'attachment; filename="skillsync_workforce_report.pdf"'
+        return response
+
+
+class WorkforceExcelReportView(APIView):
+    """Download multi-sheet Excel workforce analytics report via OpenPyXL."""
+
+    permission_classes = [require_roles(*ANALYTICS_VIEWER_ROLES)]
+
+    def get(self, request):
+        org = request.user.organization
+        if not org:
+            return Response(
+                {"detail": "Organization required."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        overview = build_workforce_overview(org)
+        employees = (
+            Employee.objects.filter(organization=org, employment_status=EmploymentStatus.ACTIVE)
+            .select_related("department")
+            .order_by("employee_code")
+        )
+        emp_rows = [
+            {
+                "employee_code": emp.employee_code,
+                "full_name": emp.full_name,
+                "department_name": emp.department.name if emp.department else "Unassigned",
+                "job_title": emp.job_title,
+                "years_of_experience": float(emp.years_of_experience or 0),
+                "availability_percentage": int(emp.availability_percentage),
+            }
+            for emp in employees
+        ]
+        xlsx_bytes = build_workforce_excel_report(overview, emp_rows)
+        response = HttpResponse(
+            xlsx_bytes,
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = 'attachment; filename="skillsync_workforce_report.xlsx"'
         return response
