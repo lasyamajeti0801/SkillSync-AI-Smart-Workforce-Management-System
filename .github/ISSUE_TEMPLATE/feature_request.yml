@@ -1,0 +1,11 @@
+name: Feature Request
+description: Propose a new capability for SkillSync AI
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+    validations:
+      required: true
