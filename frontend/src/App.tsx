@@ -11,6 +11,7 @@ import { TeamsPage } from '@/pages/TeamsPage'
 import { OrgChartPage } from '@/pages/OrgChartPage'
 import { SkillLibraryPage } from '@/pages/SkillLibraryPage'
 import { SkillMatrixPage } from '@/pages/SkillMatrixPage'
+import { AssessmentsPage } from '@/pages/AssessmentsPage'
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { RegisterOrgPage } from '@/pages/RegisterOrgPage'
@@ -110,6 +111,16 @@ export function App() {
             <ProtectedRoute>
               <AppShell>
                 <SkillMatrixPage />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/assessments"
+          element={
+            <ProtectedRoute>
+              <AppShell>
+                <AssessmentsPage />
               </AppShell>
             </ProtectedRoute>
           }
