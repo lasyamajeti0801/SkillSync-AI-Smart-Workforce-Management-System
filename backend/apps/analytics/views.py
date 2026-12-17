@@ -1,16 +1,20 @@
 """API views for workforce intelligence, clustering, forecasting, and analytics."""
 
+from django.db.models import Count
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ai_engine.forecasting.demand_forecaster import WorkforceDemandForecaster
 from ai_engine.recommendations.training_predictor import TrainingRequirementPredictor
 from ai_engine.skill_analysis.clustering import EmployeeSkillClusterer, EmployeeSkillVectorInput
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
 from apps.certifications.models import VerificationStatus
-from apps.employees.models import Employee, EmploymentStatus
+from apps.employees.models import Department, Employee, EmploymentStatus
 from apps.projects.models import ProjectSkillRequirement
 from apps.training.models import EnrollmentStatus
+
+from .models import WorkforceForecast
 
 ANALYTICS_VIEWER_ROLES = (
     UserRole.SUPER_ADMIN,
@@ -123,3 +127,52 @@ class TrainingPredictionsView(APIView):
         records = extract_employee_prediction_features(org)
         predictor = TrainingRequirementPredictor()
         return Response(predictor.predict_employees(records))
+
+
+class WorkforceForecastView(APIView):
+    """Generate and persist XGBoost department staffing demand forecasts."""
+
+    permission_classes = [require_roles(*ANALYTICS_VIEWER_ROLES)]
+
+    def get(self, request):
+        org = request.user.organization
+        if not org:
+            return Response({"forecasts": []})
+        horizon = max(1, min(12, int(request.query_params.get("horizon_months", 3))))
+        return Response(self._compute_and_persist(org, horizon))
+
+    def post(self, request):
+        org = request.user.organization
+        if not org:
+            return Response({"forecasts": []})
+        horizon = max(1, min(12, int(request.data.get("horizon_months", 3))))
+        return Response(self._compute_and_persist(org, horizon))
+
+    def _compute_and_persist(self, org, horizon: int) -> dict:
+        dept_counts = {
+            row["name"]: row["emp_count"]
+            for row in Department.objects.filter(organization=org).annotate(
+                emp_count=Count("employees")
+            ).values("name", "emp_count")
+        }
+        forecaster = WorkforceDemandForecaster()
+        eval_metrics = forecaster.fit_and_evaluate()
+        output = forecaster.forecast_departments(
+            current_headcounts=dept_counts, horizon_months=horizon
+        )
+        for item in output["forecasts"]:
+            WorkforceForecast.objects.create(
+                organization=org,
+                department_name=item["department_name"],
+                horizon_months=horizon,
+                predicted_headcount=item["predicted_headcount"],
+                current_headcount=item["current_headcount"],
+                projected_shortage=item["projected_shortage"],
+                confidence_lower=item["confidence_lower"],
+                confidence_upper=item["confidence_upper"],
+                mae=eval_metrics.mae,
+                rmse=eval_metrics.rmse,
+                is_synthetic_baseline=eval_metrics.is_synthetic_baseline,
+                limitations=output["limitations"],
+            )
+        return output

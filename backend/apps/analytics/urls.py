@@ -2,7 +2,7 @@
 
 from django.urls import path
 
-from .views import SkillClustersView, TrainingPredictionsView
+from .views import SkillClustersView, TrainingPredictionsView, WorkforceForecastView
 
 urlpatterns = [
     path("skill-clusters/", SkillClustersView.as_view(), name="analytics-skill-clusters"),
@@ -11,4 +11,5 @@ urlpatterns = [
         TrainingPredictionsView.as_view(),
         name="analytics-training-predictions",
     ),
+    path("forecasts/", WorkforceForecastView.as_view(), name="analytics-forecasts"),
 ]
