@@ -1,0 +1,25 @@
+department,period,active_projects,avg_utilization_pct,skill_gap_index,attrition_rate,required_headcount,is_synthetic_demo
+Engineering,2025-01-01,6,72.0,1.4,0.03,24,true
+Engineering,2025-02-01,6,74.5,1.5,0.03,25,true
+Engineering,2025-03-01,7,78.0,1.6,0.04,27,true
+Engineering,2025-04-01,7,79.0,1.5,0.03,28,true
+Engineering,2025-05-01,8,82.0,1.7,0.04,30,true
+Engineering,2025-06-01,8,84.0,1.8,0.04,31,true
+Engineering,2025-07-01,9,86.0,1.9,0.05,33,true
+Engineering,2025-08-01,9,85.0,1.8,0.04,34,true
+Engineering,2025-09-01,10,88.0,2.0,0.05,36,true
+Engineering,2025-10-01,10,89.0,2.1,0.04,37,true
+Engineering,2025-11-01,11,91.0,2.2,0.05,39,true
+Engineering,2025-12-01,11,90.0,2.1,0.04,40,true
+Data & AI,2025-01-01,3,70.0,2.1,0.02,10,true
+Data & AI,2025-02-01,3,73.0,2.2,0.02,11,true
+Data & AI,2025-03-01,4,77.0,2.3,0.03,12,true
+Data & AI,2025-04-01,4,80.0,2.4,0.03,13,true
+Data & AI,2025-05-01,5,83.0,2.5,0.03,15,true
+Data & AI,2025-06-01,5,85.0,2.4,0.04,16,true
+Data & AI,2025-07-01,6,87.0,2.6,0.04,17,true
+Data & AI,2025-08-01,6,88.0,2.5,0.03,18,true
+Data & AI,2025-09-01,7,90.0,2.7,0.04,19,true
+Data & AI,2025-10-01,7,91.0,2.6,0.04,20,true
+Data & AI,2025-11-01,8,92.0,2.8,0.05,22,true
+Data & AI,2025-12-01,8,93.0,2.7,0.04,23,true
