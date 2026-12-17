@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { OrgAdminDashboard } from '@/dashboards/OrgAdminDashboard'
 import { SuperAdminDashboard } from '@/dashboards/SuperAdminDashboard'
 import { EmployeeDashboard } from '@/dashboards/EmployeeDashboard'
+import { HRDashboard } from '@/dashboards/HRDashboard'
 import { ManagerDashboard } from '@/dashboards/ManagerDashboard'
 import { TrainingCoordinatorDashboard } from '@/dashboards/TrainingCoordinatorDashboard'
 
@@ -17,6 +18,10 @@ export function DashboardRouterPage() {
 
   if (user?.role === 'org_admin') {
     return <OrgAdminDashboard />
+  }
+
+  if (user?.role === 'hr_manager') {
+    return <HRDashboard />
   }
 
   if (user?.role === 'employee') {
@@ -40,7 +45,7 @@ export function DashboardRouterPage() {
             Active workspace: {user?.organization_name || 'Platform Administration'}
           </p>
         </div>
-        <Badge>{user?.role.replace('_', ' ')}</Badge>
+        <Badge>{String(user?.role || 'member').replace('_', ' ')}</Badge>
       </div>
       <Card>
         <CardHeader>

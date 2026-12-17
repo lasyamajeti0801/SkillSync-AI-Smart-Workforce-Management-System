@@ -21,6 +21,7 @@ import { CareerRoadmapPage } from '@/pages/CareerRoadmapPage'
 import { InternalJobsPage } from '@/pages/InternalJobsPage'
 import { AssistantPage } from '@/pages/AssistantPage'
 import { NotificationsPage } from '@/pages/NotificationsPage'
+import { AnalyticsPage } from '@/pages/AnalyticsPage'
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { RegisterOrgPage } from '@/pages/RegisterOrgPage'
@@ -228,6 +229,24 @@ export function App() {
             <ProtectedRoute>
               <AppShell>
                 <NotificationsPage />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/analytics"
+          element={
+            <ProtectedRoute
+              allowedRoles={[
+                'super_admin',
+                'org_admin',
+                'hr_manager',
+                'project_manager',
+                'training_coordinator',
+              ]}
+            >
+              <AppShell>
+                <AnalyticsPage />
               </AppShell>
             </ProtectedRoute>
           }

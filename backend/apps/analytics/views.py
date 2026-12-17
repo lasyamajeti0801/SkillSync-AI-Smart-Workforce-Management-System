@@ -1,6 +1,6 @@
 """API views for workforce intelligence, clustering, forecasting, and analytics."""
 
-from django.db.models import Count
+from django.db.models import Avg, Count
 from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -12,11 +12,12 @@ from ai_engine.recommendations.training_predictor import TrainingRequirementPred
 from ai_engine.skill_analysis.clustering import EmployeeSkillClusterer, EmployeeSkillVectorInput
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
-from apps.certifications.models import VerificationStatus
+from apps.certifications.models import Certification, VerificationStatus
 from apps.employees.models import Department, Employee, EmploymentStatus
 from apps.organizations.tenant import TenantScopedViewSetMixin
-from apps.projects.models import ProjectSkillRequirement
-from apps.training.models import EnrollmentStatus
+from apps.projects.models import Project, ProjectSkillRequirement, ProjectStatus
+from apps.skills.models import EmployeeSkill
+from apps.training.models import EnrollmentStatus, TrainingEnrollment
 
 from .assistant import PermissionAwareWorkforceAssistant
 from .models import (
@@ -346,3 +347,99 @@ class WorkforceAssistantView(APIView):
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+def build_workforce_overview(org) -> dict:
+    """Aggregate real tenant KPIs, department comparisons, utilization, and certification metrics."""
+    employees_qs = Employee.objects.filter(
+        organization=org, employment_status=EmploymentStatus.ACTIVE
+    )
+    total_employees = employees_qs.count()
+    avg_availability = float(
+        employees_qs.aggregate(avg=Avg("availability_percentage"))["avg"] or 100.0
+    )
+    avg_utilization = round(max(0.0, 100.0 - avg_availability), 1)
+
+    departments = Department.objects.filter(organization=org).prefetch_related("employees")
+    dept_comparison = []
+    for dept in departments:
+        dept_emps = dept.employees.filter(employment_status=EmploymentStatus.ACTIVE)
+        emp_count = dept_emps.count()
+        dept_avail = float(dept_emps.aggregate(avg=Avg("availability_percentage"))["avg"] or 100.0)
+        avg_prof = float(
+            EmployeeSkill.objects.filter(
+                organization=org, employee__in=dept_emps
+            ).aggregate(avg=Avg("proficiency_level"))["avg"]
+            or 0.0
+        )
+        active_projects = Project.objects.filter(
+            organization=org,
+            department=dept,
+            status__in=[ProjectStatus.PLANNING, ProjectStatus.ACTIVE],
+        ).count()
+        dept_comparison.append(
+            {
+                "department_id": str(dept.id),
+                "department_name": dept.name,
+                "headcount": emp_count,
+                "utilization_pct": round(max(0.0, 100.0 - dept_avail), 1),
+                "avg_proficiency": round(avg_prof, 2),
+                "active_projects": active_projects,
+            }
+        )
+
+    unassigned_count = employees_qs.filter(department__isnull=True).count()
+    if unassigned_count:
+        dept_comparison.append(
+            {
+                "department_id": None,
+                "department_name": "Unassigned",
+                "headcount": unassigned_count,
+                "utilization_pct": avg_utilization,
+                "avg_proficiency": 0.0,
+                "active_projects": 0,
+            }
+        )
+
+    enrollments = TrainingEnrollment.objects.filter(organization=org)
+    total_enrollments = enrollments.count()
+    completed_enrollments = enrollments.filter(status=EnrollmentStatus.COMPLETED).count()
+    training_completion_rate = (
+        round((completed_enrollments / total_enrollments) * 100.0, 1)
+        if total_enrollments
+        else 0.0
+    )
+
+    certs = Certification.objects.filter(organization=org)
+    cert_summary = {
+        "total": certs.count(),
+        "verified": certs.filter(verification_status=VerificationStatus.VERIFIED).count(),
+        "pending": certs.filter(verification_status=VerificationStatus.PENDING).count(),
+        "expired": certs.filter(verification_status=VerificationStatus.EXPIRED).count(),
+    }
+
+    return {
+        "organization_name": org.name,
+        "total_employees": total_employees,
+        "department_count": departments.count(),
+        "average_utilization_pct": avg_utilization,
+        "active_projects": Project.objects.filter(
+            organization=org, status=ProjectStatus.ACTIVE
+        ).count(),
+        "training_completion_rate": training_completion_rate,
+        "total_enrollments": total_enrollments,
+        "certification_summary": cert_summary,
+        "department_comparison": dept_comparison,
+    }
+
+
+class WorkforceAnalyticsOverviewView(APIView):
+    """Real-time workforce distribution, utilization, and department comparison analytics."""
+
+    permission_classes = [require_roles(*ANALYTICS_VIEWER_ROLES)]
+
+    def get(self, request):
+        org = request.user.organization
+        if not org:
+            return Response({"total_employees": 0, "department_comparison": []})
+        return Response(build_workforce_overview(org))
