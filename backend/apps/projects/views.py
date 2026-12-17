@@ -24,6 +24,8 @@ from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
 from apps.employees.availability import compute_employee_workload, sync_employee_availability
 from apps.employees.models import Employee, EmploymentStatus
+from apps.notifications.email_service import notify_user
+from apps.notifications.models import NotificationCategory
 from apps.organizations.tenant import TenantScopedViewSetMixin
 from apps.skills.models import Skill
 
@@ -472,6 +474,19 @@ class ProjectAssignmentViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
         assignment.approved_by = request.user
         assignment.save(update_fields=["status", "approved_by"])
         new_avail = sync_employee_availability(assignment.employee)
+        if assignment.employee.user:
+            notify_user(
+                organization=assignment.organization,
+                recipient=assignment.employee.user,
+                title=f"Project Allocation {assignment.status.title()}: {assignment.project.name}",
+                message=(
+                    f"Your {assignment.allocation_percentage}% allocation to "
+                    f"{assignment.project.code} ({assignment.project.name}) has been "
+                    f"{assignment.status} by {request.user.full_name}."
+                ),
+                category=NotificationCategory.PROJECT_ASSIGNMENT,
+                metadata={"project_id": str(assignment.project_id), "status": assignment.status},
+            )
         return Response(
             {
                 **ProjectAssignmentSerializer(assignment).data,

@@ -6,10 +6,13 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.models import UserRole
+from apps.accounts.permissions import require_roles
 from apps.organizations.tenant import TenantScopedViewSetMixin
 
 from .models import Notification, NotificationPreference
 from .serializers import NotificationPreferenceSerializer, NotificationSerializer
+from .tasks import send_incomplete_training_reminders
 
 
 class NotificationViewSet(TenantScopedViewSetMixin, viewsets.ReadOnlyModelViewSet):
@@ -59,3 +62,23 @@ class NotificationPreferenceView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)
+
+
+class TrainingReminderDispatchView(APIView):
+    """Trigger preference-aware training reminder notifications & emails for tenant learners."""
+
+    permission_classes = [
+        require_roles(
+            UserRole.SUPER_ADMIN,
+            UserRole.ORG_ADMIN,
+            UserRole.HR_MANAGER,
+            UserRole.TRAINING_COORDINATOR,
+        )
+    ]
+
+    def post(self, request):
+        org = request.user.organization
+        if not org:
+            return Response({"reminders_dispatched": 0})
+        count = send_incomplete_training_reminders(organization_id=str(org.id))
+        return Response({"reminders_dispatched": count}, status=status.HTTP_200_OK)
