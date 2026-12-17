@@ -2,7 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useSelector } from 'react-redux'
 import type { RootState } from '@/store'
 import { trainingService } from '@/services/trainingService'
-import type { CourseLevel, TrainingCourseRecord } from '@/types/training'
+import type {
+  CourseLevel,
+  TrainingCourseRecord,
+  TrainingEnrollmentRecord,
+} from '@/types/training'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -14,19 +18,23 @@ export function TrainingPage() {
     user?.role || '',
   )
   const [courses, setCourses] = useState<TrainingCourseRecord[]>([])
+  const [enrollments, setEnrollments] = useState<TrainingEnrollmentRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [title, setTitle] = useState('')
   const [code, setCode] = useState('')
   const [category, setCategory] = useState('Engineering')
   const [level, setLevel] = useState<CourseLevel>('intermediate')
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
     let active = true
-    trainingService
-      .listCourses()
-      .then((res) => {
-        if (active) setCourses(res.results)
+    Promise.all([trainingService.listCourses(), trainingService.listEnrollments()])
+      .then(([coursesRes, enrollRes]) => {
+        if (active) {
+          setCourses(coursesRes.results)
+          setEnrollments(enrollRes.results)
+        }
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -35,6 +43,17 @@ export function TrainingPage() {
       active = false
     }
   }, [tick])
+
+  const handleEnroll = async (courseId: string) => {
+    setFeedbackMsg(null)
+    try {
+      await trainingService.enroll(courseId)
+      setFeedbackMsg('Enrolled in course successfully.')
+      setTick((t) => t + 1)
+    } catch {
+      setFeedbackMsg('Could not complete enrollment (already enrolled or missing employee profile).')
+    }
+  }
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault()
@@ -121,10 +140,45 @@ export function TrainingPage() {
                 <p>
                   Enrollments: {course.enrollment_count} ({course.completed_count} completed)
                 </p>
+                {enrollments.some((en) => en.course === course.id) ? (
+                  <Badge>Enrolled</Badge>
+                ) : (
+                  <Button type="button" size="sm" onClick={() => handleEnroll(course.id)}>
+                    Enroll Now
+                  </Button>
+                )}
               </CardContent>
             </Card>
           ))}
         </div>
+      )}
+
+      {feedbackMsg && <p className="text-sm font-medium text-primary">{feedbackMsg}</p>}
+
+      {enrollments.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Active Enrollments</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {enrollments.map((en) => (
+              <div
+                key={en.id}
+                className="flex items-center justify-between rounded-md border p-3 text-sm"
+              >
+                <div>
+                  <p className="font-medium">
+                    {en.course_code} · {en.course_title}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Learner: {en.employee_name} · Status: {en.status}
+                  </p>
+                </div>
+                <Badge variant="outline">{en.progress_percentage}%</Badge>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
       )}
     </div>
   )
