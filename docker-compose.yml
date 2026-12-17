@@ -1,0 +1,135 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: skillsync-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-skillsync_db}
+      POSTGRES_USER: ${POSTGRES_USER:-skillsync}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skillsync_dev_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-skillsync} -d ${POSTGRES_DB:-skillsync_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - skillsync_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: skillsync-redis
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - skillsync_net
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: skillsync-backend
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_ENGINE: postgresql
+      POSTGRES_HOST: postgres
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - media_data:/app/backend/media
+    ports:
+      - "8000:8000"
+    networks:
+      - skillsync_net
+
+  celery_worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: skillsync-celery-worker
+    command: ["celery", "-A", "config", "worker", "-l", "info", "--concurrency=2"]
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_ENGINE: postgresql
+      POSTGRES_HOST: postgres
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - media_data:/app/backend/media
+    networks:
+      - skillsync_net
+
+  celery_beat:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: skillsync-celery-beat
+    command: ["celery", "-A", "config", "beat", "-l", "info"]
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_ENGINE: postgresql
+      POSTGRES_HOST: postgres
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - skillsync_net
+
+  ai_engine:
+    build:
+      context: .
+      dockerfile: ai_engine/Dockerfile
+    container_name: skillsync-ai-engine
+    depends_on:
+      - redis
+    networks:
+      - skillsync_net
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    container_name: skillsync-frontend
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+    networks:
+      - skillsync_net
+
+volumes:
+  postgres_data:
+  redis_data:
+  media_data:
+
+networks:
+  skillsync_net:
+    driver: bridge
