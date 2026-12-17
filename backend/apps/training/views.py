@@ -8,10 +8,16 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ai_engine.recommendations.course_recommender import (
+    ContentBasedCourseRecommender,
+    CourseProfile,
+    GapPriorityItem,
+)
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import require_roles
 from apps.employees.models import Employee
 from apps.organizations.tenant import TenantScopedViewSetMixin
+from apps.projects.models import ProjectSkillRequirement
 
 from .models import EnrollmentStatus, TrainingCourse, TrainingEnrollment, TrainingFeedback
 from .serializers import TrainingCourseSerializer, TrainingEnrollmentSerializer
@@ -168,3 +174,96 @@ class TrainingEnrollmentViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet)
                 {"detail": "Employee is already enrolled in this course."}
             )
         serializer.save(organization=org, employee=employee)
+
+
+class TrainingRecommendationView(APIView):
+    """Recommend courses matched to an employee's skill gaps via content-based filtering."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        org = request.user.organization
+        if not org:
+            return Response({"recommendations": []})
+
+        employee_id = request.query_params.get("employee_id")
+        if employee_id and request.user.role in (*TRAINING_MANAGER_ROLES, UserRole.SUPER_ADMIN):
+            employee = Employee.objects.filter(id=employee_id, organization=org).first()
+        else:
+            employee = Employee.objects.filter(organization=org, user=request.user).first()
+
+        if not employee:
+            return Response({"recommendations": []})
+
+        current_levels = {
+            es.skill.normalized_name: (es.skill.name, es.proficiency_level)
+            for es in employee.employee_skills.select_related("skill").all()
+        }
+
+        # Derive gap priorities from project skill requirements across the organization
+        gaps_map: dict[str, GapPriorityItem] = {}
+        for req in ProjectSkillRequirement.objects.filter(organization=org).select_related("skill"):
+            norm = req.skill.normalized_name
+            cur = current_levels.get(norm, (req.skill.name, 0))[1]
+            if req.minimum_proficiency > cur:
+                existing = gaps_map.get(norm)
+                if existing:
+                    existing.target_proficiency = max(
+                        existing.target_proficiency, req.minimum_proficiency
+                    )
+                    existing.demand_weight += 0.5
+                else:
+                    gaps_map[norm] = GapPriorityItem(
+                        skill_name=req.skill.name,
+                        current_proficiency=cur,
+                        target_proficiency=req.minimum_proficiency,
+                        demand_weight=1.5 if req.is_mandatory else 1.0,
+                    )
+
+        # Fallback: include employee's own skills below proficiency 4
+        if not gaps_map:
+            for norm, (name, cur) in current_levels.items():
+                if cur < 4:
+                    gaps_map[norm] = GapPriorityItem(
+                        skill_name=name,
+                        current_proficiency=cur,
+                        target_proficiency=4,
+                        demand_weight=1.0,
+                    )
+
+        enrolled_ids = {
+            str(cid)
+            for cid in TrainingEnrollment.objects.filter(
+                organization=org, employee=employee
+            ).values_list("course_id", flat=True)
+        }
+        courses = [
+            CourseProfile(
+                course_id=str(c.id),
+                code=c.code,
+                title=c.title,
+                description=c.description,
+                category=c.category,
+                level=c.level,
+                duration_hours=float(c.duration_hours),
+                target_skills=[s.name for s in c.target_skills.all()],
+                target_proficiency=c.target_proficiency,
+            )
+            for c in TrainingCourse.objects.filter(
+                organization=org, is_active=True
+            ).prefetch_related("target_skills")
+        ]
+
+        recommender = ContentBasedCourseRecommender()
+        items = recommender.recommend(
+            gaps=list(gaps_map.values()),
+            courses=courses,
+            excluded_course_ids=enrolled_ids,
+        )
+        return Response(
+            {
+                "employee_id": str(employee.id),
+                "employee_name": employee.full_name,
+                "recommendations": [item.to_dict() for item in items],
+            }
+        )
