@@ -6,9 +6,11 @@ from .views import (
     CurrentUserView,
     LoginView,
     LogoutView,
+    MyPermissionsView,
     PasswordChangeView,
     PasswordResetConfirmView,
     PasswordResetRequestView,
+    RolePermissionMatrixView,
     SessionListView,
     SessionRevokeView,
     SkillSyncTokenRefreshView,
@@ -32,4 +34,6 @@ urlpatterns = [
         name="auth-password-reset-confirm",
     ),
     path("password-change/", PasswordChangeView.as_view(), name="auth-password-change"),
+    path("permissions/my/", MyPermissionsView.as_view(), name="auth-my-permissions"),
+    path("permissions/matrix/", RolePermissionMatrixView.as_view(), name="auth-permissions-matrix"),
 ]

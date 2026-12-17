@@ -5,6 +5,9 @@ from rest_framework import generics, permissions, status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.models import UserRole
+from apps.accounts.permissions import IsOrgAdmin, require_roles
+
 from .models import Branch, OrganizationSettings
 from .serializers import (
     BranchSerializer,
@@ -46,6 +49,7 @@ class OrganizationProfileView(generics.RetrieveUpdateAPIView):
     """Retrieve or update the authenticated user's organization profile."""
 
     serializer_class = OrganizationSerializer
+    permission_classes = [require_roles(UserRole.ORG_ADMIN, read_only_authenticated=True)]
 
     def get_object(self):
         return self.request.user.organization
@@ -55,6 +59,7 @@ class OrganizationSettingsView(generics.RetrieveUpdateAPIView):
     """Retrieve or update the authenticated user's organization settings."""
 
     serializer_class = OrganizationSettingsSerializer
+    permission_classes = [IsOrgAdmin]
 
     def get_object(self):
         settings_obj, _ = OrganizationSettings.objects.get_or_create(
@@ -68,3 +73,6 @@ class BranchViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
 
     queryset = Branch.objects.all()
     serializer_class = BranchSerializer
+    permission_classes = [
+        require_roles(UserRole.ORG_ADMIN, UserRole.HR_MANAGER, read_only_authenticated=True)
+    ]

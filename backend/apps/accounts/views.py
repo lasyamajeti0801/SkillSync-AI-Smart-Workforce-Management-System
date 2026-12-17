@@ -15,7 +15,8 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from .models import PasswordResetToken, UserSession
+from .models import PasswordResetToken, UserRole, UserSession
+from .permissions import ROLE_CAPABILITIES, IsOrgAdmin, get_effective_capabilities
 from .serializers import (
     LogoutSerializer,
     PasswordChangeSerializer,
@@ -225,3 +226,30 @@ class PasswordChangeView(APIView):
         request.user.set_password(serializer.validated_data["new_password"])
         request.user.save(update_fields=["password"])
         return Response({"detail": "Password changed successfully."}, status=status.HTTP_200_OK)
+
+
+class MyPermissionsView(APIView):
+    """Return the authenticated user's role and effective RBAC capabilities."""
+
+    @extend_schema(tags=["RBAC"], summary="Get Current User Permissions")
+    def get(self, request):
+        return Response(
+            {
+                "role": request.user.role,
+                "capabilities": get_effective_capabilities(request.user),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class RolePermissionMatrixView(APIView):
+    """Inspect the full 6-role RBAC capability matrix (Super Admin / Org Admin only)."""
+
+    permission_classes = [IsOrgAdmin]
+
+    @extend_schema(tags=["RBAC"], summary="Get Role Capability Matrix")
+    def get(self, request):
+        matrix = {role: sorted(caps) for role, caps in ROLE_CAPABILITIES.items()}
+        return Response(
+            {"roles": list(UserRole.values), "matrix": matrix}, status=status.HTTP_200_OK
+        )
