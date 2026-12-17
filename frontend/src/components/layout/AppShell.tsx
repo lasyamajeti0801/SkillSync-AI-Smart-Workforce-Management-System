@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import {
+  Bell,
   Building2,
   LayoutDashboard,
   LogOut,
@@ -293,6 +294,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-3">
             <Badge variant="secondary">{user?.role.replace('_', ' ')}</Badge>
             <span className="hidden text-sm font-medium sm:inline">{user?.full_name}</span>
+            <Link
+              to="/notifications"
+              aria-label="Notification center"
+              className="rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            >
+              <Bell className="h-4 w-4" />
+            </Link>
             <Button
               type="button"
               variant="ghost"
