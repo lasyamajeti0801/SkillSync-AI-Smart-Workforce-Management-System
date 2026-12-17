@@ -30,14 +30,21 @@ export function CertificationsPage() {
   const [expiryDate, setExpiryDate] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(true)
+  const [expiringCount, setExpiringCount] = useState(0)
+  const [reminderNotice, setReminderNotice] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
     let active = true
-    apiClient
-      .get<{ results: CertificationItem[] }>('/certifications/')
-      .then((res) => {
-        if (active) setItems(res.data.results)
+    Promise.all([
+      apiClient.get<{ results: CertificationItem[] }>('/certifications/'),
+      apiClient.get<{ count: number }>('/certifications/expiring/?days=30'),
+    ])
+      .then(([listRes, expRes]) => {
+        if (active) {
+          setItems(listRes.data.results)
+          setExpiringCount(expRes.data.count)
+        }
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -46,6 +53,17 @@ export function CertificationsPage() {
       active = false
     }
   }, [tick])
+
+  const handleDispatchReminders = async () => {
+    const res = await apiClient.post<{ reminders_sent: number; expired_marked: number }>(
+      '/certifications/send-reminders/',
+      { days_ahead: 30 },
+    )
+    setReminderNotice(
+      `Dispatched ${res.data.reminders_sent} renewal reminder(s); marked ${res.data.expired_marked} expired.`,
+    )
+    setTick((t) => t + 1)
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -73,12 +91,21 @@ export function CertificationsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Certifications &amp; Credentials</h1>
-        <p className="text-sm text-muted-foreground">
-          Upload industry certifications, verify employee credentials, and track expiry renewals
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Certifications &amp; Credentials</h1>
+          <p className="text-sm text-muted-foreground">
+            Upload industry certifications, verify employee credentials, and track expiry renewals
+            ({expiringCount} expiring within 30 days)
+          </p>
+        </div>
+        {canVerify && (
+          <Button type="button" variant="outline" onClick={handleDispatchReminders}>
+            Send Renewal Reminders
+          </Button>
+        )}
       </div>
+      {reminderNotice && <p className="text-xs font-medium text-primary">{reminderNotice}</p>}
 
       <Card>
         <CardHeader>
