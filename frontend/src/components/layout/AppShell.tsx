@@ -103,6 +103,18 @@ const NAV_ITEMS: NavItem[] = [
     icon: LayoutDashboard,
   },
   {
+    label: 'Assessments',
+    to: '/assessments',
+    roles: [
+      'super_admin',
+      'org_admin',
+      'hr_manager',
+      'employee',
+      'training_coordinator',
+    ],
+    icon: ShieldCheck,
+  },
+  {
     label: 'My Profile',
     to: '/profile',
     roles: ['employee'],
