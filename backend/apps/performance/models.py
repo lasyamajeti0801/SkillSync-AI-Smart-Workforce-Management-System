@@ -111,3 +111,78 @@ class PerformanceReview(TenantScopedModel):
 
     def __str__(self) -> str:
         return f"{self.employee.employee_code} ({self.review_period})"
+
+
+class FeedbackCategory(models.TextChoices):
+    EMPLOYEE_UPWARD = "employee", "Employee Feedback"
+    MANAGER = "manager", "Manager Feedback"
+    PEER = "peer", "Peer Recognition"
+    TRAINING = "training", "Training Feedback"
+
+
+class FeedbackEntry(TenantScopedModel):
+    """Structured employee, manager, or peer feedback entry."""
+
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="sent_feedback",
+    )
+    recipient_employee = models.ForeignKey(
+        Employee,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="received_feedback",
+    )
+    category = models.CharField(
+        max_length=24, choices=FeedbackCategory.choices, default=FeedbackCategory.PEER, db_index=True
+    )
+    rating = models.PositiveSmallIntegerField(
+        default=4, validators=[MinValueValidator(1), MaxValueValidator(5)]
+    )
+    comments = models.TextField()
+    is_anonymous = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.category} ({self.rating}/5)"
+
+
+class FeedbackSurvey(TenantScopedModel):
+    """Configurable workforce engagement or training feedback survey."""
+
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    questions = models.JSONField(default=list)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return self.title
+
+
+class SurveyResponse(TenantScopedModel):
+    """Submitted answers for a configurable feedback survey."""
+
+    survey = models.ForeignKey(
+        FeedbackSurvey, on_delete=models.CASCADE, related_name="responses"
+    )
+    respondent = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="survey_responses",
+    )
+    answers = models.JSONField(default=dict)
+    overall_satisfaction = models.PositiveSmallIntegerField(
+        default=4, validators=[MinValueValidator(1), MaxValueValidator(5)]
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
