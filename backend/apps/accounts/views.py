@@ -35,6 +35,7 @@ class LoginView(TokenObtainPairView):
 
     permission_classes = [permissions.AllowAny]
     serializer_class = SkillSyncTokenObtainPairSerializer
+    throttle_scope = "auth_burst"
 
     @extend_schema(tags=["Authentication"], summary="Login with Email & Password")
     def post(self, request, *args, **kwargs):
@@ -152,6 +153,7 @@ class PasswordResetRequestView(APIView):
 
     permission_classes = [permissions.AllowAny]
     serializer_class = PasswordResetRequestSerializer
+    throttle_scope = "auth_burst"
 
     @extend_schema(tags=["Authentication"], summary="Request Password Reset")
     def post(self, request):
