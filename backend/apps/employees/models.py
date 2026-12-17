@@ -213,3 +213,33 @@ class EmploymentHistory(TenantScopedModel):
 
     def __str__(self) -> str:
         return f"{self.employee.employee_code}: {self.role_title} @ {self.company_name}"
+
+
+class ResumeVerificationStatus(models.TextChoices):
+    PENDING = "pending", "Pending Verification"
+    VERIFIED = "verified", "Verified"
+    REJECTED = "rejected", "Rejected"
+
+
+class ResumeDocument(TenantScopedModel):
+    """Stores securely uploaded employee resumes, checksums, and AI parsed metadata."""
+
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="resumes")
+    file = models.FileField(upload_to="resumes/%Y/%m/")
+    original_filename = models.CharField(max_length=255)
+    file_type = models.CharField(max_length=16)
+    file_size_bytes = models.PositiveIntegerField()
+    sha256_hash = models.CharField(max_length=64, db_index=True)
+    parsed_payload = models.JSONField(default=dict, blank=True)
+    verification_status = models.CharField(
+        max_length=20,
+        choices=ResumeVerificationStatus.choices,
+        default=ResumeVerificationStatus.PENDING,
+    )
+    verified_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"Resume<{self.employee.employee_code}:{self.original_filename}>"

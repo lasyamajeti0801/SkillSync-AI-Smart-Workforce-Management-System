@@ -20,7 +20,16 @@ from .importer import (
     import_employees_for_org,
     parse_tabular_employees,
 )
-from .models import Department, Employee, EmployeeProfile, EmploymentHistory, Team
+from .models import (
+    Department,
+    Employee,
+    EmployeeProfile,
+    EmploymentHistory,
+    ResumeDocument,
+    ResumeVerificationStatus,
+    Team,
+)
+from .resume_security import validate_resume_file
 from .serializers import (
     DepartmentSerializer,
     EmployeeProfileSerializer,
@@ -267,3 +276,56 @@ class EmployeeViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
             **serializer.validated_data,
         )
         return Response(EmploymentHistorySerializer(entry).data, status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="upload-resume",
+        parser_classes=[MultiPartParser],
+        permission_classes=[
+            require_roles(
+                UserRole.ORG_ADMIN,
+                UserRole.HR_MANAGER,
+                UserRole.EMPLOYEE,
+            )
+        ],
+    )
+    def upload_resume(self, request, pk=None):
+        """Securely validate and store a PDF or DOCX resume for an employee."""
+        employee = self.get_object()
+        if (
+            request.user.role == UserRole.EMPLOYEE
+            and employee.user_id != request.user.id
+            and employee.email != request.user.email
+        ):
+            return Response(
+                {"detail": "Employees may only upload their own resume."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        upload = request.FILES.get("file")
+        try:
+            safe_name, file_type, raw_bytes, sha256_hex = validate_resume_file(upload)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        doc = ResumeDocument.objects.create(
+            organization=employee.organization,
+            employee=employee,
+            file=upload,
+            original_filename=safe_name,
+            file_type=file_type,
+            file_size_bytes=len(raw_bytes),
+            sha256_hash=sha256_hex,
+            verification_status=ResumeVerificationStatus.PENDING,
+        )
+        return Response(
+            {
+                "id": str(doc.id),
+                "original_filename": doc.original_filename,
+                "file_type": doc.file_type,
+                "file_size_bytes": doc.file_size_bytes,
+                "sha256_hash": doc.sha256_hash,
+                "verification_status": doc.verification_status,
+            },
+            status=status.HTTP_201_CREATED,
+        )
