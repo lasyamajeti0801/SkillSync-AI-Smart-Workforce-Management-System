@@ -88,3 +88,21 @@ class LogoutSerializer(serializers.Serializer):
     """Payload for revoking a refresh token on logout."""
 
     refresh = serializers.CharField()
+
+
+class UserSessionSerializer(serializers.ModelSerializer):
+    """Active/revoked JWT refresh session summary."""
+
+    class Meta:
+        model = UserSession
+        fields = [
+            "id",
+            "jti",
+            "ip_address",
+            "user_agent",
+            "is_revoked",
+            "expires_at",
+            "last_seen_at",
+            "created_at",
+        ]
+        read_only_fields = fields
