@@ -1,6 +1,7 @@
 """Shared abstract database models for SkillSync AI."""
 
 import uuid
+
 from django.db import models
 
 

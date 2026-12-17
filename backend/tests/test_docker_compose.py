@@ -9,7 +9,15 @@ def test_docker_compose_defines_all_core_services():
     data = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
 
     services = data["services"]
-    expected = {"postgres", "redis", "backend", "celery_worker", "celery_beat", "ai_engine", "frontend"}
+    expected = {
+        "postgres",
+        "redis",
+        "backend",
+        "celery_worker",
+        "celery_beat",
+        "ai_engine",
+        "frontend",
+    }
     assert expected.issubset(services.keys())
 
     assert "healthcheck" in services["postgres"]
