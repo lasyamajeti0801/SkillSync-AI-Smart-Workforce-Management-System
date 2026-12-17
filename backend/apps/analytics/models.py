@@ -2,6 +2,8 @@
 
 from django.db import models
 
+from apps.core.models import UUIDTimeStampedModel
+from apps.organizations.models import Organization
 from apps.organizations.tenant import TenantScopedModel
 
 
@@ -25,3 +27,28 @@ class WorkforceForecast(TenantScopedModel):
 
     def __str__(self) -> str:
         return f"{self.department_name} (+{self.horizon_months}m): {self.predicted_headcount}"
+
+
+class AIModelVersion(UUIDTimeStampedModel):
+    """Registry of trained/evaluated AI models with measured validation metrics."""
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="ai_model_versions",
+    )
+    model_name = models.CharField(max_length=120, db_index=True)
+    version_tag = models.CharField(max_length=60)
+    algorithm = models.CharField(max_length=120)
+    metrics = models.JSONField(default=dict)
+    is_synthetic_baseline = models.BooleanField(default=True)
+    dataset_summary = models.CharField(max_length=255, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["-created_at", "model_name"]
+
+    def __str__(self) -> str:
+        return f"{self.model_name}@{self.version_tag}"
