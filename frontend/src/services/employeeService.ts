@@ -69,4 +69,25 @@ export const employeeService = {
     })
     return resp.data
   },
+  async getOrgChart() {
+    const resp = await apiClient.get<{
+      department_tree: Array<{
+        id: string
+        name: string
+        code: string
+        manager_name: string | null
+        teams: Array<{ id: string; name: string; lead_name: string | null }>
+        sub_departments: unknown[]
+      }>
+      reporting_tree: Array<{
+        id: string
+        employee_code: string
+        full_name: string
+        job_title: string
+        department_name: string | null
+        direct_reports: unknown[]
+      }>
+    }>('/employees/org-chart/')
+    return resp.data
+  },
 }
