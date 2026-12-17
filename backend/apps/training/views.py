@@ -18,6 +18,7 @@ from apps.accounts.permissions import require_roles
 from apps.employees.models import Employee
 from apps.organizations.tenant import TenantScopedViewSetMixin
 from apps.projects.models import ProjectSkillRequirement
+from apps.skills.models import EmployeeSkill
 
 from .models import (
     CourseLevel,
@@ -31,6 +32,7 @@ from .serializers import (
     LearningPathSerializer,
     TrainingCourseSerializer,
     TrainingEnrollmentSerializer,
+    TrainingFeedbackSerializer,
 )
 
 TRAINING_MANAGER_ROLES = (
@@ -185,6 +187,54 @@ class TrainingEnrollmentViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet)
                 {"detail": "Employee is already enrolled in this course."}
             )
         serializer.save(organization=org, employee=employee)
+
+    @action(detail=True, methods=["post"])
+    def progress(self, request, pk=None):
+        """Update learner progress percentage and sync completed skill gains."""
+        enrollment = self.get_object()
+        pct = max(0, min(100, int(request.data.get("progress_percentage", 0))))
+        enrollment.progress_percentage = pct
+        if pct >= 100:
+            enrollment.status = EnrollmentStatus.COMPLETED
+            enrollment.completed_at = enrollment.completed_at or timezone.now()
+            for skill in enrollment.course.target_skills.all():
+                emp_skill, created = EmployeeSkill.objects.get_or_create(
+                    organization=enrollment.organization,
+                    employee=enrollment.employee,
+                    skill=skill,
+                    defaults={"proficiency_level": enrollment.course.target_proficiency},
+                )
+                if not created and emp_skill.proficiency_level < enrollment.course.target_proficiency:
+                    emp_skill.proficiency_level = enrollment.course.target_proficiency
+                    emp_skill.save(update_fields=["proficiency_level"])
+        elif pct > 0:
+            enrollment.status = EnrollmentStatus.IN_PROGRESS
+            enrollment.completed_at = None
+        else:
+            enrollment.status = EnrollmentStatus.ENROLLED
+            enrollment.completed_at = None
+
+        enrollment.save(update_fields=["progress_percentage", "status", "completed_at"])
+        return Response(TrainingEnrollmentSerializer(enrollment).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"])
+    def feedback(self, request, pk=None):
+        """Submit or update post-training rating and effectiveness feedback."""
+        enrollment = self.get_object()
+        rating = max(1, min(5, int(request.data.get("rating", 5))))
+        effectiveness = max(1, min(5, int(request.data.get("effectiveness_score", rating))))
+        comments = str(request.data.get("comments", "")).strip()
+
+        fb, _ = TrainingFeedback.objects.update_or_create(
+            organization=enrollment.organization,
+            enrollment=enrollment,
+            defaults={
+                "rating": rating,
+                "effectiveness_score": effectiveness,
+                "comments": comments,
+            },
+        )
+        return Response(TrainingFeedbackSerializer(fb).data, status=status.HTTP_201_CREATED)
 
 
 class TrainingRecommendationView(APIView):

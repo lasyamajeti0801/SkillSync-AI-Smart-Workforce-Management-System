@@ -74,6 +74,21 @@ export function TrainingPage() {
     }
   }
 
+  const handleProgress = async (enrollmentId: string, targetPct: number) => {
+    await trainingService.updateProgress(enrollmentId, targetPct)
+    setFeedbackMsg(targetPct >= 100 ? 'Course completed and skills updated!' : 'Progress saved.')
+    setTick((t) => t + 1)
+  }
+
+  const handleFeedback = async (enrollmentId: string) => {
+    await trainingService.submitFeedback(enrollmentId, {
+      rating: 5,
+      effectiveness_score: 5,
+      comments: 'Practical and directly useful.',
+    })
+    setFeedbackMsg('Thank you! Training effectiveness feedback recorded.')
+  }
+
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault()
     await trainingService.createCourse({
@@ -219,7 +234,7 @@ export function TrainingPage() {
             {enrollments.map((en) => (
               <div
                 key={en.id}
-                className="flex items-center justify-between rounded-md border p-3 text-sm"
+                className="flex flex-col gap-2 rounded-md border p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
               >
                 <div>
                   <p className="font-medium">
@@ -229,7 +244,39 @@ export function TrainingPage() {
                     Learner: {en.employee_name} · Status: {en.status}
                   </p>
                 </div>
-                <Badge variant="outline">{en.progress_percentage}%</Badge>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="outline">{en.progress_percentage}%</Badge>
+                  {en.progress_percentage < 100 ? (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          handleProgress(en.id, Math.min(100, en.progress_percentage + 25))
+                        }
+                      >
+                        +25%
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => handleProgress(en.id, 100)}
+                      >
+                        Complete
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleFeedback(en.id)}
+                    >
+                      Rate 5★
+                    </Button>
+                  )}
+                </div>
               </div>
             ))}
           </CardContent>
