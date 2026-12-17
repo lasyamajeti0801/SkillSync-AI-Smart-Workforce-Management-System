@@ -1,12 +1,15 @@
 """Tests for PostgreSQL and database URL configuration."""
 
 from pathlib import Path
+
 import pytest
 from config.database import build_database_config, parse_database_url
 
 
 def test_parse_postgres_database_url():
-    cfg = parse_database_url("postgresql://alice:s3cr3t@db.internal:5433/skillsync_prod?sslmode=require")
+    cfg = parse_database_url(
+        "postgresql://alice:s3cr3t@db.internal:5433/skillsync_prod?sslmode=require"
+    )
     assert cfg["ENGINE"] == "django.db.backends.postgresql"
     assert cfg["NAME"] == "skillsync_prod"
     assert cfg["USER"] == "alice"

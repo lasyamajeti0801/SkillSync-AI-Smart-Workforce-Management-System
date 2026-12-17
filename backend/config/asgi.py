@@ -1,6 +1,7 @@
 """ASGI entrypoint with HTTP and WebSocket routing for Django Channels."""
 
 import os
+
 from channels.routing import ProtocolTypeRouter
 from django.core.asgi import get_asgi_application
 

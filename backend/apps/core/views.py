@@ -1,6 +1,7 @@
 """Core health check and metadata endpoints."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -17,7 +18,7 @@ class HealthCheckView(APIView):
                 "status": "ok",
                 "service": "skillsync-ai-backend",
                 "version": "0.1.0",
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(UTC).isoformat(),
             },
             status=status.HTTP_200_OK,
         )
