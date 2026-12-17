@@ -4,6 +4,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from .views import (
+    ProjectAssignmentViewSet,
     ProjectMilestoneViewSet,
     ProjectSkillRequirementViewSet,
     ProjectTaskViewSet,
@@ -11,6 +12,7 @@ from .views import (
 )
 
 router = DefaultRouter()
+router.register("allocations", ProjectAssignmentViewSet, basename="project-allocation")
 router.register("milestones", ProjectMilestoneViewSet, basename="project-milestone")
 router.register("tasks", ProjectTaskViewSet, basename="project-task")
 router.register(

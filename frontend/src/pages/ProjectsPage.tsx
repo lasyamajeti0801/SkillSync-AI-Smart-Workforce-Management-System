@@ -46,14 +46,39 @@ export function ProjectsPage() {
     }
   }, [tick])
 
+  const [feedback, setFeedback] = useState<string | null>(null)
+
   const handleLoadRecommendations = async (projectId: string) => {
     setSelectedProjectId(projectId)
     setRecLoading(true)
+    setFeedback(null)
     try {
       const data = await projectService.getRecommendations(projectId)
       setRecommendations(data.recommendations)
     } finally {
       setRecLoading(false)
+    }
+  }
+
+  const handlePropose = async (employeeId: string) => {
+    if (!selectedProjectId) return
+    setFeedback(null)
+    await projectService.proposeAllocation(selectedProjectId, {
+      employee: employeeId,
+      allocation_percentage: 50,
+    })
+    setFeedback('Allocation proposed — approve or reject in the project card below.')
+    setTick((t) => t + 1)
+  }
+
+  const handleDecision = async (assignmentId: string, decision: 'approve' | 'reject') => {
+    setFeedback(null)
+    try {
+      await projectService.decideAllocation(assignmentId, decision)
+      setFeedback(`Allocation ${decision === 'approve' ? 'approved' : 'rejected'}.`)
+      setTick((t) => t + 1)
+    } catch {
+      setFeedback('Could not update allocation (check capacity limits).')
     }
   }
 
@@ -164,6 +189,37 @@ export function ProjectsPage() {
                 >
                   AI Employee Recommendations
                 </Button>
+                {p.assignments.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t">
+                    <p className="text-xs font-medium text-muted-foreground">Team Allocations</p>
+                    {p.assignments.map((a) => (
+                      <div key={a.id} className="flex items-center justify-between gap-2 text-xs">
+                        <span>
+                          {a.employee_name} ({a.allocation_percentage}%) · <strong>{a.status}</strong>
+                        </span>
+                        {a.status === 'proposed' && (
+                          <div className="flex gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => handleDecision(a.id, 'approve')}
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleDecision(a.id, 'reject')}
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </CardContent>
             </Card>
           ))}
@@ -176,6 +232,7 @@ export function ProjectsPage() {
             <CardTitle>AI Recommended Candidates (Advisory — Manager Approval Required)</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
+            {feedback && <p className="text-xs font-medium text-primary">{feedback}</p>}
             {recLoading ? (
               <p className="text-sm text-muted-foreground">Computing semantic skill matches...</p>
             ) : recommendations.length === 0 ? (
@@ -201,6 +258,9 @@ export function ProjectsPage() {
                   <div className="flex items-center gap-2">
                     <Badge variant="outline">{rec.availability_percentage}% free</Badge>
                     <Badge>{rec.match_score}% match</Badge>
+                    <Button type="button" size="sm" onClick={() => handlePropose(rec.employee_id)}>
+                      Propose 50%
+                    </Button>
                   </div>
                 </div>
               ))
