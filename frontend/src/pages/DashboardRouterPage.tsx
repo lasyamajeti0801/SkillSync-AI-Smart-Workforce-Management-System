@@ -6,6 +6,7 @@ import { OrgAdminDashboard } from '@/dashboards/OrgAdminDashboard'
 import { SuperAdminDashboard } from '@/dashboards/SuperAdminDashboard'
 import { EmployeeDashboard } from '@/dashboards/EmployeeDashboard'
 import { ManagerDashboard } from '@/dashboards/ManagerDashboard'
+import { TrainingCoordinatorDashboard } from '@/dashboards/TrainingCoordinatorDashboard'
 
 export function DashboardRouterPage() {
   const { user } = useSelector((state: RootState) => state.auth)
@@ -24,6 +25,10 @@ export function DashboardRouterPage() {
 
   if (user?.role === 'project_manager') {
     return <ManagerDashboard />
+  }
+
+  if (user?.role === 'training_coordinator') {
+    return <TrainingCoordinatorDashboard />
   }
 
   return (
