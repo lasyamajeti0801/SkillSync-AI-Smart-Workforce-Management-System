@@ -2,6 +2,7 @@
 
 from django.db.models import Avg, Count
 from django.http import HttpResponse
+from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
 from rest_framework import filters, permissions, status, viewsets
@@ -10,9 +11,11 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ai_engine.resume_parser.normalizer import normalize_skill_name, parse_resume_pipeline
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import IsHRManager, require_roles
 from apps.organizations.tenant import TenantScopedViewSetMixin
+from apps.skills.models import EmployeeSkill, Skill, SkillSource
 
 from .hierarchy import build_department_tree, build_reporting_tree
 from .importer import (
@@ -308,6 +311,23 @@ class EmployeeViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
+        tenant_skills = [
+            (s.name, s.skill_type, list(s.aliases or []))
+            for s in Skill.objects.filter(organization=employee.organization, is_active=True)
+        ]
+        try:
+            parsed_payload = parse_resume_pipeline(
+                safe_name, raw_bytes, custom_skills=tenant_skills
+            )
+        except Exception:
+            parsed_payload = {
+                "skills": [],
+                "qualifications": [],
+                "highest_qualification": "",
+                "estimated_years_experience": 0.0,
+                "experience_entries": [],
+            }
+
         doc = ResumeDocument.objects.create(
             organization=employee.organization,
             employee=employee,
@@ -316,6 +336,7 @@ class EmployeeViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
             file_type=file_type,
             file_size_bytes=len(raw_bytes),
             sha256_hash=sha256_hex,
+            parsed_payload=parsed_payload,
             verification_status=ResumeVerificationStatus.PENDING,
         )
         return Response(
@@ -325,7 +346,90 @@ class EmployeeViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
                 "file_type": doc.file_type,
                 "file_size_bytes": doc.file_size_bytes,
                 "sha256_hash": doc.sha256_hash,
+                "parsed_payload": doc.parsed_payload,
                 "verification_status": doc.verification_status,
             },
             status=status.HTTP_201_CREATED,
+        )
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="verify-resume",
+        permission_classes=[
+            require_roles(
+                UserRole.ORG_ADMIN,
+                UserRole.HR_MANAGER,
+                UserRole.EMPLOYEE,
+            )
+        ],
+    )
+    def verify_resume(self, request, pk=None):
+        """Allow employee or HR to verify/correct parsed resume data and sync skills/profile."""
+        employee = self.get_object()
+        if (
+            request.user.role == UserRole.EMPLOYEE
+            and employee.user_id != request.user.id
+            and employee.email != request.user.email
+        ):
+            return Response(
+                {"detail": "Employees may only verify their own resume."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        resume_id = request.data.get("resume_id")
+        doc = ResumeDocument.objects.filter(
+            id=resume_id, organization=employee.organization, employee=employee
+        ).first()
+        if not doc:
+            return Response(
+                {"detail": "Resume document not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        verified_skills = request.data.get("skills")
+        if verified_skills is None:
+            verified_skills = [
+                item["name"] for item in doc.parsed_payload.get("skills", []) if "name" in item
+            ]
+
+        synced_count = 0
+        for raw_skill in verified_skills:
+            canonical = normalize_skill_name(str(raw_skill))
+            if not canonical:
+                continue
+            skill_obj, _ = Skill.objects.get_or_create(
+                organization=employee.organization,
+                normalized_name=" ".join(canonical.lower().split()),
+                defaults={"name": canonical},
+            )
+            _, created = EmployeeSkill.objects.get_or_create(
+                organization=employee.organization,
+                employee=employee,
+                skill=skill_obj,
+                defaults={"proficiency_level": 2, "source": SkillSource.RESUME_AI},
+            )
+            if created:
+                synced_count += 1
+
+        highest_qual = request.data.get(
+            "highest_qualification", doc.parsed_payload.get("highest_qualification", "")
+        )
+        if highest_qual:
+            profile, _ = EmployeeProfile.objects.get_or_create(
+                employee=employee, defaults={"organization": employee.organization}
+            )
+            profile.highest_qualification = highest_qual
+            profile.save(update_fields=["highest_qualification"])
+
+        doc.verification_status = ResumeVerificationStatus.VERIFIED
+        doc.verified_at = timezone.now()
+        doc.save(update_fields=["verification_status", "verified_at"])
+
+        return Response(
+            {
+                "resume_id": str(doc.id),
+                "verification_status": doc.verification_status,
+                "synced_skills_count": synced_count,
+            },
+            status=status.HTTP_200_OK,
         )

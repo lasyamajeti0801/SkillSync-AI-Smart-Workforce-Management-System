@@ -1,6 +1,7 @@
 """Django settings for SkillSync AI – Smart Workforce Management System."""
 
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -9,6 +10,8 @@ from .env import get_bool, get_int, get_list, load_project_env
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BASE_DIR.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 load_project_env(PROJECT_ROOT)
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-insecure-skillsync-change-in-production")
