@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.performance",
     "apps.analytics",
     "apps.careers",
+    "apps.notifications",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
