@@ -2,7 +2,7 @@
 
 from rest_framework import serializers
 
-from .models import CareerPath, CareerRoadmap, InternalJobPosting
+from .models import CareerPath, CareerRoadmap, InternalJobPosting, JobApplication
 
 
 class CareerPathSerializer(serializers.ModelSerializer):
@@ -61,3 +61,27 @@ class InternalJobPostingSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["id", "created_at"]
+
+
+class JobApplicationSerializer(serializers.ModelSerializer):
+    job_code = serializers.CharField(source="job.code", read_only=True)
+    job_title = serializers.CharField(source="job.title", read_only=True)
+    employee_name = serializers.CharField(source="employee.full_name", read_only=True)
+    employee_code = serializers.CharField(source="employee.employee_code", read_only=True)
+
+    class Meta:
+        model = JobApplication
+        fields = [
+            "id",
+            "job",
+            "job_code",
+            "job_title",
+            "employee",
+            "employee_name",
+            "employee_code",
+            "cover_note",
+            "match_score",
+            "status",
+            "created_at",
+        ]
+        read_only_fields = ["id", "employee", "match_score", "status", "created_at"]

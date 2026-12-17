@@ -16,11 +16,18 @@ from apps.accounts.permissions import require_roles
 from apps.employees.models import Employee
 from apps.organizations.tenant import TenantScopedViewSetMixin
 
-from .models import CareerPath, CareerRoadmap, InternalJobPosting
+from .models import (
+    ApplicationStatus,
+    CareerPath,
+    CareerRoadmap,
+    InternalJobPosting,
+    JobApplication,
+)
 from .serializers import (
     CareerPathSerializer,
     CareerRoadmapSerializer,
     InternalJobPostingSerializer,
+    JobApplicationSerializer,
 )
 
 CAREER_ADMIN_ROLES = (
@@ -167,3 +174,108 @@ class InternalJobPostingViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet)
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ["department_name", "is_open"]
     search_fields = ["title", "code", "description"]
+
+    @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
+    def apply(self, request, pk=None):
+        """Submit an internal application with automatic semantic skill-match scoring."""
+        job = self.get_object()
+        if not job.is_open:
+            return Response(
+                {"detail": "This internal posting is closed."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        employee = (
+            Employee.objects.filter(organization=job.organization, user=request.user)
+            .prefetch_related("employee_skills__skill")
+            .first()
+        )
+        if not employee:
+            return Response(
+                {"detail": "Employee profile required to apply internally."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if JobApplication.objects.filter(
+            organization=job.organization, job=job, employee=employee
+        ).exists():
+            return Response(
+                {"detail": "You have already applied to this posting."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        reqs = [
+            RequiredSkillSpec(
+                name=s["skill_name"] if isinstance(s, dict) else str(s),
+                minimum_proficiency=int(s.get("minimum_proficiency", 3))
+                if isinstance(s, dict)
+                else 3,
+                is_mandatory=True,
+            )
+            for s in job.required_skills
+        ]
+        res = EmployeeMatcher().match_candidate(
+            EmployeeCandidate(
+                employee_id=str(employee.id),
+                full_name=employee.full_name,
+                employee_code=employee.employee_code,
+                years_of_experience=float(employee.years_of_experience or 0),
+                availability_percentage=100,
+                skills=[
+                    EmployeeSkillItem(name=es.skill.name, proficiency=es.proficiency_level)
+                    for es in employee.employee_skills.all()
+                ],
+            ),
+            requirements=reqs,
+            min_experience_years=float(job.min_experience_years or 0),
+            required_allocation_pct=100,
+        )
+        app = JobApplication.objects.create(
+            organization=job.organization,
+            job=job,
+            employee=employee,
+            cover_note=str(request.data.get("cover_note", "")).strip(),
+            match_score=res.overall_score,
+        )
+        return Response(JobApplicationSerializer(app).data, status=status.HTTP_201_CREATED)
+
+
+class JobApplicationViewSet(TenantScopedViewSetMixin, viewsets.ModelViewSet):
+    """Track internal job applications and manager/HR hiring stage updates."""
+
+    queryset = JobApplication.objects.select_related("job", "employee")
+    serializer_class = JobApplicationSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ["job", "status", "employee"]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if self.request.user.role in (
+            UserRole.SUPER_ADMIN,
+            UserRole.ORG_ADMIN,
+            UserRole.HR_MANAGER,
+            UserRole.PROJECT_MANAGER,
+        ):
+            return qs
+        return qs.filter(employee__user=self.request.user)
+
+    @action(detail=True, methods=["post"])
+    def update_status(self, request, pk=None):
+        """Transition internal job application status (HR/Admin/Manager only)."""
+        if request.user.role not in (
+            UserRole.SUPER_ADMIN,
+            UserRole.ORG_ADMIN,
+            UserRole.HR_MANAGER,
+            UserRole.PROJECT_MANAGER,
+        ):
+            return Response(
+                {"detail": "HR or Manager role required to update application status."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        app = self.get_object()
+        next_status = str(request.data.get("status", "")).strip().lower()
+        if next_status not in ApplicationStatus.values:
+            return Response(
+                {"detail": "Invalid application status."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        app.status = next_status
+        app.save(update_fields=["status"])
+        return Response(JobApplicationSerializer(app).data)
