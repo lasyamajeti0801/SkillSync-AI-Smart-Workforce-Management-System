@@ -18,12 +18,22 @@ interface InternalJob {
   is_open: boolean
 }
 
+interface JobApplicationItem {
+  id: string
+  job_code: string
+  job_title: string
+  employee_name: string
+  match_score: number
+  status: string
+}
+
 export function InternalJobsPage() {
   const { user } = useSelector((state: RootState) => state.auth)
   const canPost = ['super_admin', 'org_admin', 'hr_manager', 'project_manager'].includes(
     user?.role || '',
   )
   const [jobs, setJobs] = useState<InternalJob[]>([])
+  const [applications, setApplications] = useState<JobApplicationItem[]>([])
   const [title, setTitle] = useState('')
   const [code, setCode] = useState('')
   const [departmentName, setDepartmentName] = useState('')
@@ -34,10 +44,15 @@ export function InternalJobsPage() {
 
   useEffect(() => {
     let active = true
-    apiClient
-      .get<{ results: InternalJob[] }>('/careers/jobs/')
-      .then((res) => {
-        if (active) setJobs(res.data.results)
+    Promise.all([
+      apiClient.get<{ results: InternalJob[] }>('/careers/jobs/'),
+      apiClient.get<{ results: JobApplicationItem[] }>('/careers/applications/'),
+    ])
+      .then(([jobsRes, appsRes]) => {
+        if (active) {
+          setJobs(jobsRes.data.results)
+          setApplications(appsRes.data.results)
+        }
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -73,9 +88,15 @@ export function InternalJobsPage() {
         cover_note: 'Interested in internal mobility transfer.',
       })
       setNotice(`Application submitted (Skill Match: ${res.data.match_score}%).`)
+      setTick((t) => t + 1)
     } catch {
       setNotice('Could not submit application (already applied or profile missing).')
     }
+  }
+
+  const handleStatusChange = async (appId: string, nextStatus: string) => {
+    await apiClient.post(`/careers/applications/${appId}/update_status/`, { status: nextStatus })
+    setTick((t) => t + 1)
   }
 
   return (
@@ -156,6 +177,50 @@ export function InternalJobsPage() {
             </Card>
           ))}
         </div>
+      )}
+
+      {applications.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Internal Applications</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {applications.map((app) => (
+              <div
+                key={app.id}
+                className="flex flex-col gap-2 rounded-md border p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div>
+                  <p className="font-medium">
+                    {app.job_code} · {app.job_title} ({app.employee_name})
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Skill Match: {app.match_score}% · Status: {app.status}
+                  </p>
+                </div>
+                {canPost && app.status === 'submitted' && (
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => handleStatusChange(app.id, 'shortlisted')}
+                    >
+                      Shortlist
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleStatusChange(app.id, 'declined')}
+                    >
+                      Decline
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
       )}
     </div>
   )

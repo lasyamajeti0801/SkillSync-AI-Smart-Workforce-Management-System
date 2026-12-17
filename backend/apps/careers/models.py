@@ -67,3 +67,42 @@ class InternalJobPosting(TenantScopedModel):
 
     def __str__(self) -> str:
         return f"{self.code}: {self.title}"
+
+
+class ApplicationStatus(models.TextChoices):
+    SUBMITTED = "submitted", "Submitted"
+    UNDER_REVIEW = "under_review", "Under Review"
+    SHORTLISTED = "shortlisted", "Shortlisted"
+    ACCEPTED = "accepted", "Accepted"
+    DECLINED = "declined", "Declined"
+
+
+class JobApplication(TenantScopedModel):
+    """Employee application to an internal job posting with AI skill match score."""
+
+    job = models.ForeignKey(
+        InternalJobPosting, on_delete=models.CASCADE, related_name="applications"
+    )
+    employee = models.ForeignKey(
+        Employee, on_delete=models.CASCADE, related_name="job_applications"
+    )
+    cover_note = models.TextField(blank=True)
+    match_score = models.FloatField(default=0.0)
+    status = models.CharField(
+        max_length=20,
+        choices=ApplicationStatus.choices,
+        default=ApplicationStatus.SUBMITTED,
+        db_index=True,
+    )
+
+    class Meta:
+        ordering = ["-match_score", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "job", "employee"],
+                name="uq_job_application_org_job_emp",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.employee.employee_code} -> {self.job.code} ({self.status})"
